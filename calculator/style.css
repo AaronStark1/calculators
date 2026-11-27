@@ -1,0 +1,69 @@
+/* Basic Styles */
+body {
+    font-family: Arial, sans-serif;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 100vh;
+    margin: 0;
+    background-color: #f0f0f0;
+}
+
+/* Calculator Container */
+table {
+    border-collapse: collapse;
+    width: 320px;
+    background-color: #fff;
+    border-radius: 10px;
+    box-shadow: 0 4px 15px rgba(0, 0, 0, 0.1);
+}
+
+/* Input Field */
+#result {
+    width: 100%;
+    height: 80px;
+    border: none;
+    background-color: #222;
+    color: #fff;
+    font-size: 2.5em;
+    text-align: right;
+    padding: 0 15px;
+    box-sizing: border-box;
+    border-top-left-radius: 10px;
+    border-top-right-radius: 10px;
+    outline: none;
+}
+
+/* Button Styles */
+button {
+    width: 100%;
+    height: 80px;
+    border: none;
+    background-color: #eee;
+    font-size: 1.5em;
+    cursor: pointer;
+    transition: background-color 0.2s ease-in-out;
+}
+
+button:hover {
+    background-color: #ddd;
+}
+
+
+
+/* Spacing and Radius */
+tr:first-child td:first-child {
+    border-top-left-radius: 10px;
+}
+
+tr:first-child td:last-child {
+    border-top-right-radius: 10px;
+}
+
+tr:last-child td:first-child button {
+    border-bottom-left-radius: 10px;
+}
+
+tr:last-child td:last-child button {
+    border-bottom-right-radius: 10px;
+}

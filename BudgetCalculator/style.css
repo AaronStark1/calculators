@@ -1,0 +1,196 @@
+/* --- Base Styles and Background --- */
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    min-height: 100vh;
+    font-family: "Poppins", sans-serif;
+    /* Background from your Figma code */
+    background: radial-gradient(58.43% 103.88% at 56.74% 50%, #0085FF 0%, #003465 100%);
+    overflow: hidden; 
+}
+
+/* --- Outer Glass Frame --- */
+.glass-frame {
+    position: relative;
+    width: 900px; 
+    height: 600px;
+    background: rgba(255, 255, 255, 0.05); 
+    border-radius: 30px;
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+}
+
+/* --- Styling for the SVG background shapes --- */
+.bg-shape {
+    position: absolute;
+    opacity: 0.7; 
+    z-index: 1; /* Keep them behind the login form */
+}
+
+/* Shape 1: C shaped blob near the bottom right  */
+.shape-1 {
+    /* *** ADJUST W/H TO MATCH YOUR SVG'S DIMENSIONS *** */
+    width: 200px;
+    height: 200px;
+    /* Positioning */
+    bottom: -50px; 
+    right: -50px; 
+}
+
+/* Shape 2: Large, wavy tube on the upper left (Assumed position) */
+.shape-2 {
+    /* *** ADJUST W/H TO MATCH YOUR SVG'S DIMENSIONS *** */
+    width: 500px;
+    height: 450px;
+    /* Positioning */
+    top: 30px; 
+    left: -250px; 
+    transform: rotate(15deg); 
+    filter: blur(1px);
+}
+
+/* Shape 3: The large twirly piece near the top right  */
+.shape-3 {
+    /* *** ADJUST W/H TO MATCH YOUR SVG'S DIMENSIONS *** */
+    width: 300px;
+    height: 300px;
+    /* Positioning */
+    top: 50px; 
+    right: 5px;
+    filter: hue-rotate(240deg) ; 
+}
+
+/* Shape 4: Large, n shaped tube on the bottom left (Assumed position) */
+.shape-4 {
+    /* *** ADJUST W/H TO MATCH YOUR SVG'S DIMENSIONS *** */
+    width: 250px;
+    height: 300px;
+    /* Positioning */
+    bottom: -30px;  
+    left: -60px; 
+    filter: hue-rotate(100deg); 
+}
+
+.shape-5 {
+    /* *** ADJUST W/H TO MATCH YOUR SVG'S DIMENSIONS *** */
+    width: 200px;
+    height: 200px;
+    /* Positioning */
+    bottom: -90px;  
+    left: -130px; 
+    filter: hue-rotate(100deg) ; 
+}
+
+/* --- Login Container (Main Glassmorphism Form) --- */
+.login-container {
+    width: 380px;
+    padding: 35px 30px;
+    background: rgba(255, 255, 255, 0.15); 
+    border-radius: 20px;
+    box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(15px);
+    -webkit-backdrop-filter: blur(15px);
+    color: #fff;
+    text-align: center;
+    z-index: 10; /* Make sure the login container is on top */
+}
+
+.logo-text {
+    font-size: 2.1rem;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.8);
+    margin-bottom: 5px;
+}
+
+h3 {
+    font-size: 28px;
+    font-weight: 600;
+    margin-bottom: 25px;
+}
+
+/* --- Form and Inputs --- */
+.input-group {
+    text-align: left;
+    margin-bottom: 20px;
+}
+
+.input-group label {
+    display: block;
+    font-size: 20px;
+    margin-bottom: 5px;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.input-group input {
+    width: 100%;
+    padding: 10px 15px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    border-radius: 8px;
+    outline: none;
+    color: #fff;
+    font-size: 16px;
+}
+
+.password-wrapper {
+    position: relative;
+    margin-bottom: 40px;
+}
+
+.eye-icon {
+    position: absolute;
+    right: 15px;
+    top: 50%;
+    transform: translateY(-50%);
+    cursor: pointer;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+}
+
+
+.sign-in-btn {
+    width: 100%;
+    padding: 12px;
+    background-color: #0d47a1; 
+    border: none;
+    border-radius: 8px;
+    color: #fff;
+    font-size: 18px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.3s;
+    margin-bottom: 30px; /* Spacing before the signup link */
+}
+
+.sign-in-btn:hover {
+    background-color: #1565c0;
+}
+
+/* --- Footer Link --- */
+.signup-link {
+    font-size: 17px;
+    color: rgba(255, 255, 255, 0.7);
+}
+
+.signup-link a {
+    color: #fff;
+    font-weight: bold;
+    text-decoration: none;
+}
+.signup-link a:hover {
+    color: #075dae;
+    text-decoration: underline;
+}

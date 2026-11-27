@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BMI Calculator</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet"
+        integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB" crossorigin="anonymous">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/js/bootstrap.bundle.min.js"
+        integrity="sha384-FKyoEForCGlyvwx9Hj09JcYn3nv7wiPVlz7YYwJrWVcXK/BmnVDxM+D2scQbITxI"
+        crossorigin="anonymous"></script>
+    <link rel="stylesheet" href="style.css">
+    <link rel="shortcut icon" href="https://cdn-icons-png.flaticon.com/512/10476/10476452.png" type="image/x-icon">
+</head>
+
+<body>
+    <div class="container d-flex flex-column align-items-center mt-5">
+        <h1 class="text-center mb-4">Body Mass Index Calculator</h1>
+        <div class="card p-4 shadow-sm" style="max-width: 900px; width: 100%;">
+            <h2 class="text-center mb-5">
+                Calculate your BMI
+            </h2>
+            <form id="bmiForm">
+                <div class="d-flex flex-wrap flex-md-nowrap align-items-center">
+                    <div class="w-100 w-md-50 pe-md-4 mb-3 mb-md-0">
+                        <canvas id="canvas" width="400" height="400"></canvas>
+                        <script type="module">
+                            import { DotLottie } from "https://cdn.jsdelivr.net/npm/@lottiefiles/dotlottie-web/+esm";
+
+                            new DotLottie({
+                                autoplay: true,
+                                loop: true,
+                                canvas: document.getElementById("canvas"),
+                                src: "https://lottie.host/aa953d75-df6c-4af1-a56f-d93245a8e093/9qrpXlshvJ.lottie",
+                            });
+                        </script>
+                    </div>
+
+                    <div class="w-100 w-md-50 ps-md-4">
+                        <div class="mb-5">
+                            <div class="brutalist-container">
+                                <input id="weightInput" placeholder="Enter your weight"
+                                    class="brutalist-input smooth-type" type="text" />
+                                <label for="weightInput" class="brutalist-label">Weight (kg)</label>
+                            </div>
+                        </div>
+                        <div class="mb-5">
+                            <div class="brutalist-container">
+                                <input id="heightInput" placeholder="Enter your height"
+                                    class="brutalist-input smooth-type" type="text" />
+                                <label for="heightInput" class="brutalist-label">Height (cm)</label>
+                            </div>
+                        </div>
+                        <div class="d-grid gap-2 d-md-flex justify-content-md-end">
+                            <button type="button" class="calculate-btn" onclick="calculateBMI()">
+                                <span class="text">Calculate</span>
+                            </button>
+                            <!-- From Uiverse.io by andrew-demchenk0 -->
+                            <button class="button" type="reset">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="20" viewBox="0 0 20 20" height="20"
+                                    fill="none" class="svg-icon">
+                                    <g stroke-width="1.5" stroke-linecap="round" stroke="#ff342b">
+                                        <path
+                                            d="m3.33337 10.8333c0 3.6819 2.98477 6.6667 6.66663 6.6667 3.682 0 6.6667-2.9848 6.6667-6.6667 0-3.68188-2.9847-6.66664-6.6667-6.66664-1.29938 0-2.51191.37174-3.5371 1.01468">
+                                        </path>
+                                        <path
+                                            d="m7.69867 1.58163-1.44987 3.28435c-.18587.42104.00478.91303.42582 1.0989l3.28438 1.44986">
+                                        </path>
+                                    </g>
+                                </svg>
+                                <span class="lable">Reset</span>
+                            </button>
+
+                        </div>
+                    </div>
+                </div>
+                <div id="resultBox" class="alert p-3 mt-4 text-center d-none">
+                    <h3 class="card-title">Your BMI is:</h3>
+                    <p class="display-4 fw-bold" id="bmiResult"></p>
+                    <p class="lead" id="bmiCategory"></p>
+                </div>
+            </form>
+        </div>
+    </div>
+    <script src="script.js"></script>
+</body>
+
+</html>

@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Calculator</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="./script.js"></script>
+    
+</head>
+
+<body>
+    <table>
+        <tr>
+            <td colspan="4">
+                <input id="result" type="text" placeholder="Enter">
+            </td>
+        </tr>
+        <tr>
+            <td><button onclick="display('7')">7</button></td>
+            <td><button onclick="display('8')">8</button></td>
+            <td><button onclick="display('9')">9</button></td>
+            <td><button onclick="display('x')">x</button></td>
+        </tr>
+        <tr>
+            <td><button onclick="display('4')">4</button></td>
+            <td><button onclick="display('5')">5</button></td>
+            <td><button onclick="display('6')">6</button></td>
+            <td><button onclick="display('-')">-</button></td>
+        </tr>
+        <tr>
+            <td><button onclick="display('1')">1</button></td>
+            <td><button onclick="display('2')">2</button></td>
+            <td><button onclick="display('3')">3</button></td>
+            <td><button onclick="display('+')">+</button></td>
+        </tr>
+        <tr>
+            <td><button onclick="clearData()">AC</button></td>
+            <td><button onclick="display('0')">0</button></td>
+            <td><button onclick="display('÷')">÷</button></td>
+            <td><button onclick="calc()">=</button></td>
+        </tr>
+        <tr>
+            <td><button onclick="backspace()">⌫</button></td>
+        </tr>
+    </table>
+
+    
+</body>
+
+</html>

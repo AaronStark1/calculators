@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Budget Calculator-Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="dashboard.css">
+    <link rel="shortcut icon" href="https://cdn-icons-png.freepik.com/512/12222/12222705.png" type="image/x-icon">
+
+</head>
+
+<body>
+
+    <h2 id="welcome-message">
+        Welcome, <span id="username-display">Guest</span>!
+    </h2>
+
+    <div class="glass-frame">
+
+        <div class="top-right-logout">
+            <button type="button" class="logout-btn" onclick="logout()">
+                Log Out
+            </button>
+        </div>
+
+        <div class="calculator-panel">
+            <h1 class="panel-title">Your Monthly Budget (₹)</h1>
+
+            <div class="scrollable-content">
+                <form id="budget-form">
+
+                    <h3 style="font-size: 20px; margin-bottom: 15px;">Total Income</h3>
+                    <div class="input-group">
+                        <label for="income">Monthly Income</label>
+                        <input type="number" id="income" value="0" min="0" placeholder="e.g., 50000">
+                    </div>
+
+                    <button type="button" class="submit-btn income-submit-btn" onclick="submitIncome()">Update
+                        Income</button>
+
+                    <hr style="margin: 25px 0 15px; border: 0.5px solid rgba(255, 255, 255, 0.2);">
+
+                    <h3 style="font-size: 20px; margin-bottom: 15px;">Monthly Expenses</h3>
+                    <div class="input-group">
+                        <label for="rent">Rent/Mortgage (₹)</label>
+                        <input type="number" id="rent" value="0" min="0" placeholder="e.g., 15000">
+                    </div>
+                    <div class="input-group">
+                        <label for="groceries">Groceries & Food (₹)</label>
+                        <input type="number" id="groceries" value="0" min="0" placeholder="e.g., 8000">
+                    </div>
+                    <div class="input-group">
+                        <label for="transportation">Transportation (₹)</label>
+                        <input type="number" id="transportation" value="0" min="0" placeholder="e.g., 3000">
+                    </div>
+                    <div class="input-group">
+                        <label for="entertainment">Entertainment & Leisure (₹)</label>
+                        <input type="number" id="entertainment" value="0" min="0" placeholder="e.g., 2000">
+                    </div>
+                    <div class="input-group">
+                        <label for="other">Other Expenses (₹)</label>
+                        <input type="number" id="other" value="0" min="0" placeholder="e.g., 1000">
+                    </div>
+
+                    <button type="button" class="submit-btn expense-submit-btn" onclick="submitExpenses()">Update
+                        Expenses</button>
+
+                </form>
+            </div>
+        </div>
+
+        <div class="balance-display-panel">
+            <h3 class="panel-subtitle">Remaining Balance:</h3>
+            <div id="balance-result" class="balance-amount positive">
+                ₹0
+            </div>
+            <p id="balance-message" class="balance-message">
+                Enter your income and expenses to track your budget.
+            </p>
+
+            <div class="summary-group">
+                <div class="summary-line">
+                    <span class="summary-label">Total Income:</span>
+                    <span id="total-income-display" class="summary-value positive">₹0</span>
+                </div>
+                <div class="summary-line">
+                    <span class="summary-label">Total Expenditure:</span>
+                    <span id="total-expenses-display" class="summary-value negative">₹0</span>
+                </div>
+            </div>
+
+        </div>
+
+    </div>
+
+    <script>
+        // Helper function to safely parse input values
+        const getValue = (id) => parseFloat(document.getElementById(id).value) || 0;
+
+        // --- Data Storage Functions ---
+
+        // Fetches user data. Now only loads income and total expenses.
+        function getCurrentUserData(username) {
+            const userDataJSON = sessionStorage.getItem(username);
+            // Default structure for new users/missing data
+            return userDataJSON ? JSON.parse(userDataJSON) : { income: 0, totalExpenses: 0, balance: 0 };
+        }
+
+        // Saves the updated user data.
+        function saveCurrentUserData(username, userData) {
+            // Ensure only the required fields are saved
+            const dataToSave = {
+                password: userData.password, // Keep the password for login validation
+                income: userData.income || 0,
+                totalExpenses: userData.totalExpenses || 0,
+                balance: userData.balance || 0
+            };
+            sessionStorage.setItem(username, JSON.stringify(dataToSave));
+        }
+
+        // --- Calculation and Display ---
+
+        function calculateTotalExpenses() {
+            // This function remains, as it reads the *current* form inputs to calculate the new total
+            const rent = getValue('rent');
+            const groceries = getValue('groceries');
+            const transportation = getValue('transportation');
+            const entertainment = getValue('entertainment');
+            const other = getValue('other');
+
+            return rent + groceries + transportation + entertainment + other;
+        }
+
+        function updateBalanceDisplay(currentIncome, currentExpenses) {
+            // No storage logic here—just updates the DOM based on passed values
+            const balance = currentIncome - currentExpenses;
+            const resultElement = document.getElementById('balance-result');
+            const messageElement = document.getElementById('balance-message');
+
+            const formattedBalance = Math.abs(balance).toLocaleString('en-IN', {
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 2
+            });
+
+            // Update Balance Display
+            resultElement.textContent = '₹' + formattedBalance;
+            resultElement.classList.remove('positive', 'negative');
+
+            let message;
+            if (balance > 0) {
+                resultElement.classList.add('positive');
+                message = "You have saved ₹" + formattedBalance + ".";
+            } else if (balance < 0) {
+                resultElement.classList.add('negative');
+                message = "You have overspent by ₹" + formattedBalance + ".";
+            } else {
+                resultElement.classList.add('positive');
+                message = "You're perfectly balanced for the month!";
+            }
+            messageElement.textContent = message;
+
+            // Update Summary Displays
+            const formattedIncome = currentIncome.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+            const formattedExpenses = currentExpenses.toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+
+            document.getElementById('total-income-display').textContent = '₹' + formattedIncome;
+            document.getElementById('total-expenses-display').textContent = '₹' + formattedExpenses;
+        }
+
+
+        // --- Action Functions ---
+
+        function submitIncome() {
+            const loggedInUser = sessionStorage.getItem('loggedInUser');
+            if (!loggedInUser) return;
+
+            // The income field is now treated as an 'amount to add'
+            const incomeToAdd = getValue('income');
+
+            if (incomeToAdd <= 0) { // Check for a positive addition
+                alert("Please enter a positive amount to add to your income.");
+                return;
+            }
+
+            const userData = getCurrentUserData(loggedInUser);
+
+            // 1. ADD the new income to the existing total income
+            const newTotalIncome = (userData.income || 0) + incomeToAdd;
+            userData.income = newTotalIncome;
+
+            // 2. Get the current total expenses
+            const currentExpenses = userData.totalExpenses || 0;
+
+            // 3. Update balance and save all data
+            userData.balance = newTotalIncome - currentExpenses;
+            saveCurrentUserData(loggedInUser, userData);
+
+            // 4. Clear the income input field and update the display
+            document.getElementById('income').value = 0; // Clear input field after adding
+            updateBalanceDisplay(newTotalIncome, currentExpenses);
+
+            console.log(`Added ${incomeToAdd} to income. New total income: ${newTotalIncome}`);
+        }
+
+
+        function submitExpenses() {
+            const loggedInUser = sessionStorage.getItem('loggedInUser');
+            if (!loggedInUser) return;
+
+            // 1. Calculate the total expenses for the current submission (e.g., this bill run)
+            const expensesToAdd = calculateTotalExpenses();
+
+            if (expensesToAdd <= 0) {
+                alert("Please enter a positive expense amount to submit.");
+                return;
+            }
+
+            const userData = getCurrentUserData(loggedInUser);
+
+            // 2. ADD the new expenses to the existing total expenses
+            const newTotalExpenses = (userData.totalExpenses || 0) + expensesToAdd;
+            userData.totalExpenses = newTotalExpenses;
+
+            // 3. Get income from stored data
+            const currentIncome = userData.income || 0;
+
+            // 4. Update balance and save all data
+            userData.balance = currentIncome - newTotalExpenses;
+            saveCurrentUserData(loggedInUser, userData);
+
+            // 5. Clear the expense input fields and update display
+            // Resetting the form fields so the user enters new expenses next time
+            document.getElementById('rent').value = 0;
+            document.getElementById('groceries').value = 0;
+            document.getElementById('transportation').value = 0;
+            document.getElementById('entertainment').value = 0;
+            document.getElementById('other').value = 0;
+
+            updateBalanceDisplay(currentIncome, newTotalExpenses);
+
+            console.log(`Added ${expensesToAdd} to expenses. New total expenses: ${newTotalExpenses}`);
+        }
+
+
+        function logout() {
+            sessionStorage.removeItem('loggedInUser');
+            window.location.href = './index.html';
+        }
+
+        // Function to load user data into the form fields
+        function loadUserDataToForm(userData) {
+            // Only load income back into the form field for editing
+            document.getElementById('income').value = 0;
+            document.getElementById('rent').value = 0;
+            document.getElementById('groceries').value = 0;
+            document.getElementById('transportation').value = 0;
+            document.getElementById('entertainment').value = 0;
+            document.getElementById('other').value = 0;
+
+            // Individual expense fields are *not* loaded and will retain the default '0' from HTML
+            // as per your requirement.
+        }
+
+
+        // --- Initialization ---
+
+        window.onload = function () {
+            const loggedInUser = sessionStorage.getItem('loggedInUser');
+
+            if (loggedInUser) {
+                document.getElementById('username-display').textContent = loggedInUser;
+
+                const userData = getCurrentUserData(loggedInUser);
+
+                // 1. Load income data into the form field
+                loadUserDataToForm(userData);
+
+                // 2. Use the stored data for the initial balance display
+                const initialIncome = userData.income || 0;
+                const initialExpenses = userData.totalExpenses || 0;
+
+                updateBalanceDisplay(initialIncome, initialExpenses);
+
+            } else {
+                // Redirect if not logged in
+                alert("Please log in to view the dashboard.");
+                window.location.href = './index.html';
+            }
+        };
+    </script>
+</body>
+
+</html>
