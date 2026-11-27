@@ -1,0 +1,34 @@
+/* /bmi — the result line and the continuous spectral gamut gauge. */
+
+.bmi-value{font-family:var(--serif);font-size:clamp(26px,4.4vw,34px);line-height:1.1;
+  letter-spacing:-.02em;font-variation-settings:"opsz" 48}
+.bmi-value span{font-variant-numeric:tabular-nums}
+.bmi-status{margin-top:8px;font-size:15px;font-weight:500}
+
+/* Continuous P3 spectral gamut gauge */
+.gauge{position:relative;margin-top:18px}
+.gauge-bar{position:relative;height:5px;border-radius:999px;margin:16px 0 8px;
+  background:linear-gradient(90deg,#00d4ff 0%,#00f090 35%,#ffb020 70%,#ff3355 100%);
+  box-shadow:0 0 14px rgba(255,255,255,.08)}
+/* Same four stops in Display P3 where the screen can show them. */
+@media (color-gamut:p3){
+  .gauge-bar{background:linear-gradient(90deg,
+    color(display-p3 0 .831 1) 0%,color(display-p3 0 .941 .565) 35%,
+    color(display-p3 1 .69 .125) 70%,color(display-p3 1 .2 .333) 100%)}
+}
+.gauge-pip{position:absolute;top:50%;left:var(--pos);width:3px;height:19px;
+  border-radius:2px;background:#fff;transform:translate(-50%,-50%);
+  box-shadow:0 0 0 1px rgba(21,21,23,.55),0 0 10px 1px var(--status),
+    0 0 26px 6px color-mix(in srgb,var(--status) 45%,transparent);
+  transition:left .7s cubic-bezier(.2,.7,.2,1),box-shadow .4s;
+  animation:pip-in 1.1s .15s cubic-bezier(.2,.7,.2,1) backwards}
+@keyframes pip-in{from{left:0;opacity:0}}
+.gauge-ticks{position:relative;height:16px}
+.gauge-ticks span{position:absolute;top:0;transform:translateX(-50%);
+  font-size:11px;line-height:16px;color:var(--muted);font-variant-numeric:tabular-nums}
+.gauge-ticks span::before{content:"";position:absolute;left:50%;top:-6px;
+  width:1px;height:4px;background:var(--line)}
+
+@media (prefers-reduced-motion:reduce){
+  .gauge-pip{transition:none;animation:none}
+}

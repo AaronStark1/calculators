@@ -1,0 +1,189 @@
+/* Landing hero copy: wordmark, lede, calculator tabs and the command line.
+   .cmd is 456px wide rather than the reference 440px so the longest command
+   ("Evaluate expressions with safe…") stays on one line beside the copy button. */
+
+.copy{position:relative;z-index:1;min-height:calc(100svh - 64px);
+  display:flex;flex-direction:column;justify-content:center;
+  padding:0 var(--gutter) 64px;max-width:560px;pointer-events:none;
+  /* The spectrum sweeps behind the copy; a soft halo of page colour keeps the
+     glyph edges readable when it does. */
+  text-shadow:0 0 22px rgba(21,21,23,.55),0 1px 3px rgba(21,21,23,.45)}
+.copy>*{pointer-events:auto}
+.lede{font-size:clamp(28px,3.05vw,44px);line-height:1.2;font-weight:400;
+  letter-spacing:-.025em;margin-bottom:clamp(24px,2.6vw,36px)}
+.lede span{display:block}
+/* Five tabs: allowed to wrap so the row never forces a horizontal scroll. */
+.tabs{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;font-size:15px;
+  margin-bottom:14px}
+.tab{color:var(--dim);padding:2px 0}
+.tab:hover{color:var(--muted)}
+.tab[aria-selected=true]{color:var(--ink)}
+.dot{color:var(--dim);font-size:11px}
+.cmd{position:relative;display:flex;align-items:center;justify-content:space-between;
+  gap:12px;max-width:456px;padding-top:14px;font-size:15px;line-height:1.5}
+.cmd::before{content:"";position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,rgba(255,255,255,.28),rgba(255,255,255,.08) 70%,transparent)}
+.cmd-text{transition:opacity .18s,transform .18s}
+.cmd-text.swap{opacity:0;transform:translateY(3px)}
+a.cmd-text:hover{text-decoration:underline;text-decoration-color:var(--dim);
+  text-underline-offset:4px}
+.copy-btn{flex:none;display:grid;place-items:center;width:30px;height:30px;
+  border-radius:7px;color:var(--dim)}
+.copy-btn:hover{color:var(--ink);background:rgba(255,255,255,.06)}
+.ok{display:none}
+.copy-btn.done .ok{display:block}
+.copy-btn.done .cp{display:none}
+
+@media (max-width:820px){
+  .copy{justify-content:flex-start;min-height:0;padding-top:clamp(28px,7svh,64px);
+    padding-bottom:0;max-width:100%}
+}
+
+/* Narrow enough that the long commands wrap: hold two lines for every tab so
+   switching tabs does not move the prism laid out beneath the copy. */
+@media (max-width:500px){
+  .cmd-text{min-height:3em}
+}
+
+@media (max-width:420px){
+  .tabs{font-size:14px;gap:4px 6px}
+  .cmd{font-size:14px}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .cmd-text{transition:none}
+}
+
+/* ---- Wordmark shimmer -------------------------------------------------- */
+
+/* Prismatic shimmer on the wordmark — plays once, settles to plain --ink.
+   The gradient is three wordmarks wide: ink, the spectrum, ink. The animation
+   slides it one way across the glyphs, so it starts and ends on a solid ink
+   third and the spectrum only shows while it passes through. */
+@keyframes prism-shimmer {
+  from { background-position: 100% center }
+  to   { background-position: 0% center }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wordmark {
+    /* Shrink the box to the glyphs so the gradient is measured against the
+       word, not the full width of the copy column. */
+    width: fit-content;
+    background: linear-gradient(
+      90deg,
+      var(--ink)     0%,
+      var(--ink)     34%,
+      var(--cyan)    41%,
+      var(--emerald) 47%,
+      var(--amber)   53%,
+      var(--crimson) 59%,
+      var(--ink)     66%,
+      var(--ink)     100%
+    );
+    background-size: 300% auto;
+    background-position: 100% center;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    color: transparent;
+    /* A text-shadow paints over a clipped background and would dim the
+       glyphs, so the readability halo .copy gives its text moves to a filter. */
+    text-shadow: none;
+    filter: drop-shadow(0 1px 3px rgba(21, 21, 23, 0.45))
+      drop-shadow(0 0 22px rgba(21, 21, 23, 0.55));
+    /* `animation` replaces the whole list, so the .rise entrance from
+       halo.css is restated here with the shimmer added on top. */
+    animation:
+      rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards,
+      prism-shimmer 1.8s 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+}
+
+/* ---- Showcase section -------------------------------------------------- */
+
+.showcase {
+  position: relative;
+  z-index: 1;
+  background: var(--bg);
+  /* A thin top border that acts as a "seam" between the hero and the showcase */
+  border-top: 1px solid var(--line);
+}
+
+.showcase-inner {
+  max-width: 1160px;
+  margin: 0 auto;
+  padding: clamp(72px, 10vw, 120px) var(--gutter) clamp(80px, 12vw, 140px);
+}
+
+/* ---- Header ---- */
+.showcase-header {
+  max-width: 640px;
+  margin-bottom: clamp(48px, 7vw, 80px);
+}
+
+.showcase-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--dim);
+  margin-bottom: 16px;
+}
+
+.showcase-heading {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(32px, 4.5vw, 60px);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-variation-settings: 'opsz' 72;
+  margin-bottom: 16px;
+  color: var(--ink);
+}
+
+.showcase-heading em {
+  font-style: normal;
+  /* Prismatic gradient text on the italic emphasis line */
+  background: linear-gradient(
+    105deg,
+    var(--cyan)   0%,
+    var(--emerald) 30%,
+    var(--amber)  65%,
+    var(--crimson) 100%
+  );
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  color: transparent;
+}
+
+.showcase-sub {
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+/* ---- Grid ---- */
+.showcase-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr));
+  gap: clamp(14px, 2vw, 24px);
+}
+
+@media (min-width: 1000px) {
+  /* On wide screens: 3-2 layout. First 3 cards full, last 2 wider */
+  .showcase-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .sc-card:nth-child(4),
+  .sc-card:nth-child(5) {
+    /* Span into a 2-col sub-row for a magazine feel */
+    grid-column: span 1;
+  }
+}
+
+@media (max-width: 600px) {
+  .showcase-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,150 @@
+/* ---- Showcase cards ---------------------------------------------------- */
+
+.sc-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: clamp(22px, 3vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(27, 27, 30, 0.72);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  overflow: hidden;
+  transition: opacity 0.5s ease, border-color 0.35s,
+    transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1), box-shadow 0.35s;
+  /* Scroll reveal: start invisible, JS/IntersectionObserver adds .visible */
+  opacity: 0;
+  transform: translateY(18px);
+}
+
+.sc-card.visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.sc-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+  transform: translateY(-3px);
+  box-shadow: 0 20px 56px -16px color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* Top-left accent corner glow. It rests at 0.6 opacity so there is headroom
+   to brighten on hover (opacity cannot exceed 1). */
+.sc-card::before {
+  content: '';
+  position: absolute;
+  top: -40px;
+  left: -40px;
+  width: 160px;
+  height: 160px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at center,
+    color-mix(in srgb, var(--accent) 30%, transparent) 0%,
+    transparent 70%
+  );
+  opacity: 0.6;
+  pointer-events: none;
+  transition: opacity 0.4s;
+}
+
+.sc-card:hover::before {
+  opacity: 1; /* brighten on hover */
+}
+
+/* ---- Icon ---- */
+.sc-icon {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent);
+  flex-shrink: 0;
+  margin-bottom: 4px;
+  transition: background 0.3s, border-color 0.3s;
+}
+
+.sc-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.sc-card:hover .sc-icon {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+}
+
+/* ---- Eyebrow ---- */
+.sc-eyebrow {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+
+/* ---- Title with persistent spectral glow ---- */
+.sc-title {
+  font-family: var(--serif);
+  font-weight: 400;
+  font-size: clamp(26px, 2.8vw, 36px);
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+  font-variation-settings: 'opsz' 48;
+  color: var(--ink);
+  /* Persistent soft spectral glow — the accent leaks through the text */
+  text-shadow:
+    0 0  8px color-mix(in srgb, var(--accent) 28%, transparent),
+    0 0 24px color-mix(in srgb, var(--accent) 14%, transparent),
+    0 0 56px color-mix(in srgb, var(--accent) 7%,  transparent);
+  transition: text-shadow 0.4s;
+}
+
+.sc-card:hover .sc-title {
+  text-shadow:
+    0 0  8px color-mix(in srgb, var(--accent) 55%, transparent),
+    0 0 24px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 0 60px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+/* ---- Description ---- */
+.sc-desc {
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--muted);
+  flex: 1;
+}
+
+/* ---- Link ---- */
+.sc-link {
+  align-self: flex-start;
+  margin-top: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--accent);
+  text-decoration: none;
+  letter-spacing: 0.01em;
+  transition: color 0.2s, letter-spacing 0.2s;
+}
+
+.sc-link:hover {
+  letter-spacing: 0.04em;
+}
+
+/* ---- Reduced motion ---- */
+@media (prefers-reduced-motion: reduce) {
+  .sc-card {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  /* No lift either: hover keeps the colour changes only. */
+  .sc-card:hover {
+    transform: none;
+  }
+}
