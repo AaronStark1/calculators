@@ -21,6 +21,10 @@
 </p>
 
 <p align="center">
+  <a href="https://prism-calculators.netlify.app/"><b>Try it live → prism-calculators.netlify.app</b></a>
+</p>
+
+<p align="center">
   <b><a href="#the-prism">The prism</a></b>
   &nbsp;·&nbsp; <a href="#scroll-down">Scroll down</a>
   &nbsp;·&nbsp; <a href="#the-five-tools">The five tools</a>
@@ -163,6 +167,8 @@ One dark surface, one serif for display, and four accents taken from the spectru
 - **One source for colour.** The accents live in `src/constants.ts` and are mirrored as CSS custom properties in `src/styles/halo.css`; the MUI theme reads the same values.
 
 ## Run it
+
+Already deployed at **[prism-calculators.netlify.app](https://prism-calculators.netlify.app/)** — no install needed.
 
 ```bash
 git clone https://github.com/AaronStark1/calculators.git
