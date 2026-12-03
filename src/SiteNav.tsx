@@ -187,7 +187,7 @@ const SiteNav = () => {
           <BrandMark />
         </Link>
         <span className="brand-slash" aria-hidden="true">/</span>
-        <Link to="/" className="brand-name">calc</Link>
+        <Link to="/" className="brand-name" data-text="calc">calc</Link>
         <nav className="links" aria-label="Primary">
           {ROUTES.map((route) => (
             <NavLink key={route.to} to={route.to} end>
@@ -236,7 +236,7 @@ const SiteNav = () => {
       >
         <div className="sheet">
           <div className="sheet-head">
-            <span className="brand-name">calc</span>
+            <span className="brand-name" data-text="calc">calc</span>
             <button type="button" className="icon-btn" aria-label="Close menu" onClick={() => setMenuOpen(false)}>
               <CloseIcon />
             </button>

@@ -25,7 +25,7 @@ const ToolPage = ({ eyebrow, title, sub, size = 'default', children }: ToolPageP
     <div className="tool-wrap">
       <div className={`glass-card ${size}`}>
         <p className="eyebrow">{eyebrow}</p>
-        <h1 className="tool-title" data-prism>{title}</h1>
+        <h1 className="tool-title" data-prism data-text={title}>{title}</h1>
         <p className="tool-sub">{sub}</p>
         {children}
       </div>

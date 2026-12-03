@@ -58,7 +58,9 @@ export const computeLayout = (
   } else {
     side = Math.min(width * 0.36, height * 0.62)
     cx = width * 0.66
-    cy = height * 0.53
+    // Mid-height: the hero copy is centred on the same line (LandingPage.css),
+    // so the text and the glass share one optical centre.
+    cy = height * 0.5
   }
   return {
     width,

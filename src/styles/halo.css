@@ -11,8 +11,28 @@
   --serif:"Newsreader","Times New Roman",serif;
   --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;
   --nav-h:64px;
+  /* The one content width the landing hero and showcase share. */
+  --page-max:1160px;
   /* Spectral accents; src/constants.ts holds the same four values. */
   --cyan:#00d4ff; --emerald:#00f090; --amber:#ffb020; --crimson:#ff3355;
+  /* Where the prism beam points, 0–1. The engine (webgl/PrismStage.tsx)
+     overwrites both every frame; these are the resting values. */
+  --beam-x:.5;
+  --beam-y:.5;
+  /* A 300%-wide band at background-position p% sits further left as p grows,
+     so the position is mirrored to make the band travel with the beam. */
+  --beam-pos:calc((1 - var(--beam-x, .5)) * 100%);
+  --sheen-opacity:.18;
+  /* The prism's centroid on its stage; the engine overwrites both on layout. */
+  --prism-x:66%;
+  --prism-y:50%;
+  /* A few px of travel for glows and the ambient light, following the beam. */
+  --beam-shift-x:calc((var(--beam-x, .5) - .5) * 40px);
+  --beam-shift-y:calc((var(--beam-y, .5) - .5) * 28px);
+  --reflect:linear-gradient(100deg,
+    var(--ink) 0%, var(--ink) 26%,
+    var(--cyan) 36%, var(--emerald) 44%, var(--amber) 52%, var(--crimson) 60%,
+    var(--ink) 70%, var(--ink) 100%);
   color-scheme:dark;
 }
 
@@ -27,6 +47,59 @@ button{font:inherit;background:none;border:0;cursor:pointer}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;
   clip-path:inset(50%);white-space:nowrap}
 
+/* ---- Prism reflection -------------------------------------------------- */
+
+/* The beam's spectrum as a faint band across a line of type. Used on its own
+   (.reflect-text) or on a ::after copy of the text (data-text), which leaves
+   the real glyphs in plain --ink underneath: without background-clip:text
+   the copy is simply never drawn. */
+@supports (background-clip:text) or (-webkit-background-clip:text){
+  .reflect-text,.brand-name::after,.tool-title::after{
+    background-image:var(--reflect);background-size:300% auto;
+    background-position:var(--beam-pos, 50%) center;
+    -webkit-background-clip:text;background-clip:text;
+    -webkit-text-fill-color:transparent;
+    opacity:var(--sheen-opacity, 0)}
+  .brand-name::after,.tool-title::after{content:attr(data-text);
+    position:absolute;inset:0;pointer-events:none;text-shadow:none}
+  /* Where supported, keep the copy out of the accessibility tree. */
+  @supports (content:"a" / ""){
+    .brand-name::after,.tool-title::after{content:attr(data-text) / ""}
+  }
+}
+
+/* ---- Beam light on the tools ------------------------------------------- */
+
+/* The halo the beam throws round light details. It derives from
+   --sheen-opacity, so it is restated wherever that is overridden. */
+:root,.hero.tool{
+  --beam-glow:color-mix(in srgb,var(--cyan) calc(var(--sheen-opacity, 0) * 200%),transparent)}
+
+/* A soft caustic behind a tool's light surface, centred where the beam points.
+   Each parent is positioned and isolated, so it sits under the content. */
+.tool-result::before,.calc-display::before,.panel::before,.gauge::before,.ratio::before{
+  content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+  pointer-events:none;mix-blend-mode:screen;
+  opacity:calc(var(--sheen-opacity, 0) * 4);
+  background:radial-gradient(circle at
+    calc(var(--beam-x, .5) * 100%) calc(var(--beam-y, .5) * 100%),
+    color-mix(in srgb,var(--cyan) 18%,transparent),transparent 60%)}
+/* These three have no edge of their own, so the pool fades out before theirs;
+   round the thin bars it is also given some height. */
+.tool-result::before,.gauge::before,.ratio::before{
+  -webkit-mask-image:radial-gradient(closest-side,#000 25%,transparent);
+  mask-image:radial-gradient(closest-side,#000 25%,transparent)}
+.gauge::before,.ratio::before{inset:-18px 0}
+
+/* Live figures keep their own colour and gain a cool halo that leans with the
+   beam. Never .reflect-text here: it would all but erase a changing value. */
+@media (prefers-reduced-motion:no-preference){
+  @supports (color:color-mix(in srgb,red calc(.5 * 100%),blue)){
+    .bmi-value,.calc-value,.age-line strong,.figure,.row dd{
+      text-shadow:var(--beam-shift-x, 0px) 0 18px var(--beam-glow)}
+  }
+}
+
 /* ---- Shell navigation -------------------------------------------------- */
 
 .nav{position:relative;z-index:2;display:flex;align-items:center;
@@ -35,7 +108,7 @@ button{font:inherit;background:none;border:0;cursor:pointer}
 .brand-mark{display:grid;place-items:center}
 .brand-slash{color:var(--dim);font-size:22px;font-weight:300;transform:translateY(-1px)}
 .brand-name{font-family:var(--serif);font-size:24px;font-weight:400;
-  letter-spacing:-.01em;line-height:1}
+  letter-spacing:-.01em;line-height:1;position:relative}
 .links{display:flex;gap:20px;margin-left:12px}
 .links a{position:relative;font-size:14px;color:var(--muted);transition:color .2s}
 .links a:hover{color:var(--ink)}
@@ -43,6 +116,19 @@ button{font:inherit;background:none;border:0;cursor:pointer}
 .links a[aria-current="page"]::after{content:"";position:absolute;left:0;right:0;
   bottom:-7px;height:1px;
   background:linear-gradient(90deg,rgba(255,255,255,.7),rgba(255,255,255,.18))}
+/* The beam's band slides along the active underline, over the white rule. */
+@supports (color:color-mix(in srgb,red calc(.5 * 100%),blue)){
+  .links a[aria-current="page"]::after{
+    --band:calc(var(--sheen-opacity, 0) * 300%);
+    background:
+      linear-gradient(90deg,transparent 26%,
+        color-mix(in srgb,var(--cyan) var(--band),transparent) 36%,
+        color-mix(in srgb,var(--emerald) var(--band),transparent) 44%,
+        color-mix(in srgb,var(--amber) var(--band),transparent) 52%,
+        color-mix(in srgb,var(--crimson) var(--band),transparent) 60%,
+        transparent 70%) var(--beam-pos, 50%) center / 300% 100% no-repeat,
+      linear-gradient(90deg,rgba(255,255,255,.7),rgba(255,255,255,.18))}
+}
 .right{display:flex;align-items:center;gap:8px}
 .search{display:flex;align-items:center;justify-content:space-between;gap:28px;
   height:36px;padding:0 6px 0 12px;min-width:172px;border:1px solid var(--line);
@@ -92,7 +178,9 @@ kbd{font-family:var(--sans);font-size:11px;color:var(--muted);
 #fx{mix-blend-mode:screen}
 
 /* Vignette at the base of the full-screen hero — only on the landing page.
-   .hero.tool has overflow:visible and a fixed stage, so skip it there. */
+   .hero.tool has overflow:visible and a fixed stage, so skip it there.
+   Where color-mix is available LandingPage.css weakens it, so it settles the
+   beam into the seam without cancelling the ambient light. */
 .hero:not(.tool)::after {
   content: '';
   position: absolute;
@@ -139,6 +227,8 @@ kbd{font-family:var(--sans);font-size:11px;color:var(--muted);
    to a single imperceptible frame. The prism engine reads the same media
    query and stops animating on its own. */
 @media (prefers-reduced-motion:reduce){
+  /* The reflection disappears rather than freezing mid-glyph. */
+  :root{--sheen-opacity:0}
   .rise,.stage{opacity:1;transform:none;animation:none}
   *,*::before,*::after{animation-duration:.01ms !important;
     animation-delay:0s !important;animation-iteration-count:1 !important;
