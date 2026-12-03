@@ -1,4 +1,16 @@
-import { BEAM_NEUTRAL, beamToWrite } from './reflection'
+import { computeLayout } from './prismGeometry'
+import { BEAM_NEUTRAL, beamToWrite, prismOrigin } from './reflection'
+
+describe('prismOrigin', () => {
+  it('gives the centroid as percentages of the stage, to 3 decimals', () => {
+    expect(prismOrigin({ width: 1440, height: 900, cx: 950.4, cy: 450 })).toEqual({ x: '66%', y: '50%' })
+    expect(prismOrigin({ width: 375, height: 720, cx: 187.5, cy: 512.34 })).toEqual({ x: '50%', y: '71.2%' })
+  })
+
+  it('matches the desktop fallbacks in halo.css', () => {
+    expect(prismOrigin(computeLayout(1440, 900, 0))).toEqual({ x: '66%', y: '50%' })
+  })
+})
 
 describe('beamToWrite', () => {
   it('maps the aim to x = entry, y = incidence, rounded to 3 decimals', () => {

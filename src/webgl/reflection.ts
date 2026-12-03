@@ -1,8 +1,28 @@
 /**
  * The bridge from the prism engine to the stylesheet: the eased lamp aim is
- * published as `--beam-x` / `--beam-y` on the root element, and plain CSS
- * turns that into the spectral sheen on type and white surfaces.
+ * published as `--beam-x` / `--beam-y` on the root element and the prism's
+ * place on stage as `--prism-x` / `--prism-y`. Plain CSS turns those into the
+ * spectral sheen on type and white surfaces and the landing's ambient light.
  */
+
+/** The stage measurements `prismOrigin` reads from a `PrismLayout`. */
+export interface PrismPlacement {
+  readonly width: number
+  readonly height: number
+  readonly cx: number
+  readonly cy: number
+}
+
+const percent = (fraction: number) => `${Math.round(fraction * 1000) / 10}%`
+
+/**
+ * The prism's centroid on its stage as CSS percentages, published as
+ * `--prism-x` / `--prism-y` so the ambient light starts at the real glass.
+ */
+export const prismOrigin = ({ width, height, cx, cy }: PrismPlacement) => ({
+  x: percent(cx / width),
+  y: percent(cy / height),
+})
 
 export interface BeamPosition {
   readonly x: number

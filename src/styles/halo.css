@@ -11,6 +11,8 @@
   --serif:"Newsreader","Times New Roman",serif;
   --mono:"Geist Mono",ui-monospace,"SF Mono",Menlo,monospace;
   --nav-h:64px;
+  /* The one content width the landing hero and showcase share. */
+  --page-max:1160px;
   /* Spectral accents; src/constants.ts holds the same four values. */
   --cyan:#00d4ff; --emerald:#00f090; --amber:#ffb020; --crimson:#ff3355;
   /* Where the prism beam points, 0–1. The engine (webgl/PrismStage.tsx)
@@ -21,6 +23,12 @@
      so the position is mirrored to make the band travel with the beam. */
   --beam-pos:calc((1 - var(--beam-x, .5)) * 100%);
   --sheen-opacity:.18;
+  /* The prism's centroid on its stage; the engine overwrites both on layout. */
+  --prism-x:66%;
+  --prism-y:50%;
+  /* A few px of travel for glows and the ambient light, following the beam. */
+  --beam-shift-x:calc((var(--beam-x, .5) - .5) * 40px);
+  --beam-shift-y:calc((var(--beam-y, .5) - .5) * 28px);
   --reflect:linear-gradient(100deg,
     var(--ink) 0%, var(--ink) 26%,
     var(--cyan) 36%, var(--emerald) 44%, var(--amber) 52%, var(--crimson) 60%,
@@ -57,6 +65,38 @@ button{font:inherit;background:none;border:0;cursor:pointer}
   /* Where supported, keep the copy out of the accessibility tree. */
   @supports (content:"a" / ""){
     .brand-name::after,.tool-title::after{content:attr(data-text) / ""}
+  }
+}
+
+/* ---- Beam light on the tools ------------------------------------------- */
+
+/* The halo the beam throws round light details. It derives from
+   --sheen-opacity, so it is restated wherever that is overridden. */
+:root,.hero.tool{
+  --beam-glow:color-mix(in srgb,var(--cyan) calc(var(--sheen-opacity, 0) * 200%),transparent)}
+
+/* A soft caustic behind a tool's light surface, centred where the beam points.
+   Each parent is positioned and isolated, so it sits under the content. */
+.tool-result::before,.calc-display::before,.panel::before,.gauge::before,.ratio::before{
+  content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;
+  pointer-events:none;mix-blend-mode:screen;
+  opacity:calc(var(--sheen-opacity, 0) * 4);
+  background:radial-gradient(circle at
+    calc(var(--beam-x, .5) * 100%) calc(var(--beam-y, .5) * 100%),
+    color-mix(in srgb,var(--cyan) 18%,transparent),transparent 60%)}
+/* These three have no edge of their own, so the pool fades out before theirs;
+   round the thin bars it is also given some height. */
+.tool-result::before,.gauge::before,.ratio::before{
+  -webkit-mask-image:radial-gradient(closest-side,#000 25%,transparent);
+  mask-image:radial-gradient(closest-side,#000 25%,transparent)}
+.gauge::before,.ratio::before{inset:-18px 0}
+
+/* Live figures keep their own colour and gain a cool halo that leans with the
+   beam. Never .reflect-text here: it would all but erase a changing value. */
+@media (prefers-reduced-motion:no-preference){
+  @supports (color:color-mix(in srgb,red calc(.5 * 100%),blue)){
+    .bmi-value,.calc-value,.age-line strong,.figure,.row dd{
+      text-shadow:var(--beam-shift-x, 0px) 0 18px var(--beam-glow)}
   }
 }
 
@@ -138,7 +178,9 @@ kbd{font-family:var(--sans);font-size:11px;color:var(--muted);
 #fx{mix-blend-mode:screen}
 
 /* Vignette at the base of the full-screen hero — only on the landing page.
-   .hero.tool has overflow:visible and a fixed stage, so skip it there. */
+   .hero.tool has overflow:visible and a fixed stage, so skip it there.
+   Where color-mix is available LandingPage.css weakens it, so it settles the
+   beam into the seam without cancelling the ambient light. */
 .hero:not(.tool)::after {
   content: '';
   position: absolute;

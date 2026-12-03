@@ -7,7 +7,7 @@ import { createLightPainter } from './lightPainter'
 import { lampForPointer, prismTriangle, traceSpectrum } from './optics'
 import type { Lamp, PrismTriangle, SpectrumTrace, Vec2 } from './optics'
 import { computeLayout } from './prismGeometry'
-import { beamToWrite } from './reflection'
+import { beamToWrite, prismOrigin } from './reflection'
 import type { BeamPosition } from './reflection'
 import type { PrismLayout } from './prismGeometry'
 
@@ -99,6 +99,10 @@ const startPrism = (
     if (width <= 0 || height <= 0) return
     const copyBottom = copy ? copy.getBoundingClientRect().bottom - rect.top : 0
     layout = computeLayout(width, height, copyBottom)
+    // Where the glass sits, so CSS can start its ambient light there.
+    const origin = prismOrigin(layout)
+    rootStyle.setProperty('--prism-x', origin.x)
+    rootStyle.setProperty('--prism-y', origin.y)
 
     const dpr = Math.min(window.devicePixelRatio || 1, MAX_DPR)
     painter.resize(width, height, layout.mobile ? Math.min(dpr, MAX_MOBILE_LIGHT_DPR) : dpr)
@@ -209,6 +213,8 @@ const startPrism = (
     interaction.dispose()
     rootStyle.removeProperty('--beam-x')
     rootStyle.removeProperty('--beam-y')
+    rootStyle.removeProperty('--prism-x')
+    rootStyle.removeProperty('--prism-y')
     glass?.dispose()
     glCanvas.remove()
     fx.style.visibility = ''

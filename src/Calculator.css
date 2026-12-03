@@ -5,14 +5,8 @@
 .calc-display{display:flex;flex-direction:column;align-items:stretch;gap:4px;
   min-height:92px;padding:14px 16px;border:1px solid var(--line);border-radius:10px;
   background:var(--bg-2);font-family:var(--mono);overflow:hidden;
+  /* For the beam caustic (halo.css) behind the digits. */
   position:relative;isolation:isolate}
-/* A soft caustic from the prism beam, behind the digits. */
-.calc-display::before{content:"";position:absolute;inset:0;z-index:-1;
-  pointer-events:none;mix-blend-mode:screen;
-  opacity:calc(var(--sheen-opacity, 0) * 4);
-  background:radial-gradient(circle at
-    calc(var(--beam-x, .5) * 100%) calc(var(--beam-y, .5) * 100%),
-    color-mix(in srgb,var(--cyan) 18%,transparent),transparent 60%)}
 /* Both lines are right-aligned and clip on the left, so the end of a long
    expression — the part being typed — is always the part in view. */
 .calc-history,.calc-value{display:flex;justify-content:flex-end;white-space:pre;
@@ -32,6 +26,12 @@
 /* A keyboard press lights its button for a moment. */
 .keypad .flash{border-color:rgba(255,255,255,.55);background-color:rgba(255,255,255,.14)}
 .keypad .MuiButton-contained.flash{background-color:#fff}
+/* An outlined key also catches a thin ring of the beam while it is lit. */
+@media (prefers-reduced-motion:no-preference){
+  @supports (color:color-mix(in srgb,red calc(.5 * 100%),blue)){
+    .keypad .flash:not(.MuiButton-contained){box-shadow:0 0 0 1px var(--beam-glow)}
+  }
+}
 
 /* The equals key is the one white surface on the pad: the beam's band slides
    across it, under the label. No screen blend here — on a white key screen
