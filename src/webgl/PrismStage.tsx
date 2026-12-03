@@ -7,6 +7,8 @@ import { createLightPainter } from './lightPainter'
 import { lampForPointer, prismTriangle, traceSpectrum } from './optics'
 import type { Lamp, PrismTriangle, SpectrumTrace, Vec2 } from './optics'
 import { computeLayout } from './prismGeometry'
+import { beamToWrite } from './reflection'
+import type { BeamPosition } from './reflection'
 import type { PrismLayout } from './prismGeometry'
 
 /** Vertical field of view; with the distance below, z = 0 maps 1:1 to CSS px. */
@@ -78,6 +80,9 @@ const startPrism = (
   let frameId = 0
   let resizeTimer = 0
   let disposed = false
+  /** Last beam position published to CSS as --beam-x / --beam-y. */
+  let lastWritten: BeamPosition | null = null
+  const rootStyle = document.documentElement.style
 
   /** Light-plane point (CSS px, y down) → stage px through the 3D camera. */
   const project = (point: Vec2): Vec2 => {
@@ -129,6 +134,15 @@ const startPrism = (
     const still = reducedMotion.matches
     const moving = interaction.step(dt, { mobile: layout.mobile, reducedMotion: still })
     if (!still) clock += dt
+
+    // The same eased aim lights the UI: CSS reads these for the sheen on type
+    // and white surfaces. On the root because the nav sits outside the hero.
+    const beam = beamToWrite(interaction.aim, still, lastWritten)
+    if (beam) {
+      rootStyle.setProperty('--beam-x', beam.x.toFixed(3))
+      rootStyle.setProperty('--beam-y', beam.y.toFixed(3))
+      lastWritten = beam
+    }
 
     const healthy = glass?.healthy ?? false
     if (wasHealthy && !healthy) {
@@ -193,6 +207,8 @@ const startPrism = (
     resizeObserver.disconnect()
     visibilityObserver.disconnect()
     interaction.dispose()
+    rootStyle.removeProperty('--beam-x')
+    rootStyle.removeProperty('--beam-y')
     glass?.dispose()
     glCanvas.remove()
     fx.style.visibility = ''

@@ -7,6 +7,11 @@
   /* Nothing can spill out of a fixed stage, and leaving overflow visible
      lets the result panels stick to the viewport while the form scrolls. */
   overflow:visible}
+/* Calmer reflection than the landing hero, so the tool stays the subject.
+   Scoped so the reduced-motion zero on :root is not overridden here. */
+@media (prefers-reduced-motion:no-preference){
+  .hero.tool{--sheen-opacity:.10}
+}
 .hero.tool .stage{position:fixed;inset:0 auto auto 0;width:100%;
   height:100vh;height:100lvh}
 
@@ -19,6 +24,13 @@
   background:rgba(27,27,30,.72);
   -webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);
   box-shadow:0 30px 80px -30px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.05)}
+/* The top highlight takes a faint tint of the beam, stronger as it crosses. */
+@supports (color:color-mix(in srgb,red calc(.5 * 100%),blue)){
+  .glass-card{box-shadow:0 30px 80px -30px rgba(0,0,0,.6),
+    inset 0 1px 0 color-mix(in srgb,
+      var(--cyan) calc(var(--beam-x, .5) * var(--sheen-opacity, 0) * 100%),
+      rgba(255,255,255,.05))}
+}
 .glass-card.compact{max-width:420px}
 .glass-card.wide{max-width:920px}
 /* Without backdrop-filter the translucent card would let the beam through
@@ -30,7 +42,11 @@
 .eyebrow{font-size:13px;color:var(--muted);letter-spacing:.01em;margin-bottom:10px}
 .tool-title{font-family:var(--serif);font-weight:400;
   font-size:clamp(38px,6vw,54px);line-height:1;letter-spacing:-.03em;
-  font-variation-settings:"opsz" 72;margin-bottom:12px}
+  font-variation-settings:"opsz" 72;margin-bottom:12px;position:relative}
+/* The beam's sheen: a ::after copy of the title (data-text), painted by the
+   shared reflection rule in halo.css. The real glyphs stay --ink and keep
+   their chromatic hover below. */
+.tool-title::after{mix-blend-mode:screen}
 .tool-sub{font-size:15px;line-height:1.5;color:var(--muted);margin-bottom:26px}
 
 /* ---- Forms ------------------------------------------------------------- */
@@ -61,7 +77,15 @@
 /* ---- Results ----------------------------------------------------------- */
 
 /* A result that follows its form inside the same card. */
-.tool-result{margin-top:26px;padding-top:22px;border-top:1px solid var(--line)}
+.tool-result{position:relative;isolation:isolate;
+  margin-top:26px;padding-top:22px;border-top:1px solid var(--line)}
+/* A soft caustic from the beam behind the figures, which stay --ink. */
+.tool-result::before{content:"";position:absolute;inset:0;z-index:-1;
+  pointer-events:none;mix-blend-mode:screen;
+  opacity:calc(var(--sheen-opacity, 0) * 4);
+  background:radial-gradient(circle at
+    calc(var(--beam-x, .5) * 100%) calc(var(--beam-y, .5) * 100%),
+    color-mix(in srgb,var(--cyan) 18%,transparent),transparent 60%)}
 
 .figure{font-family:var(--serif);font-weight:400;font-size:48px;line-height:1.05;
   letter-spacing:-.02em;font-variation-settings:"opsz" 72;

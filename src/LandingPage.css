@@ -54,17 +54,11 @@ a.cmd-text:hover{text-decoration:underline;text-decoration-color:var(--dim);
   .cmd-text{transition:none}
 }
 
-/* ---- Wordmark shimmer -------------------------------------------------- */
+/* ---- Wordmark reflection ----------------------------------------------- */
 
-/* Prismatic shimmer on the wordmark — plays once, settles to plain --ink.
-   The gradient is three wordmarks wide: ink, the spectrum, ink. The animation
-   slides it one way across the glyphs, so it starts and ends on a solid ink
-   third and the spectrum only shows while it passes through. */
-@keyframes prism-shimmer {
-  from { background-position: 100% center }
-  to   { background-position: 0% center }
-}
-
+/* The prism's spectrum lies across the wordmark and follows the beam. The
+   gradient is three wordmarks wide: ink, the spectrum, ink; --beam-pos
+   (halo.css) slides it as the engine moves the light, idle drift included. */
 @media (prefers-reduced-motion: no-preference) {
   .wordmark {
     /* Shrink the box to the glyphs so the gradient is measured against the
@@ -82,7 +76,7 @@ a.cmd-text:hover{text-decoration:underline;text-decoration-color:var(--dim);
       var(--ink)     100%
     );
     background-size: 300% auto;
-    background-position: 100% center;
+    background-position: var(--beam-pos, 50%) center;
     -webkit-background-clip: text;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -92,11 +86,6 @@ a.cmd-text:hover{text-decoration:underline;text-decoration-color:var(--dim);
     text-shadow: none;
     filter: drop-shadow(0 1px 3px rgba(21, 21, 23, 0.45))
       drop-shadow(0 0 22px rgba(21, 21, 23, 0.55));
-    /* `animation` replaces the whole list, so the .rise entrance from
-       halo.css is restated here with the shimmer added on top. */
-    animation:
-      rise 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) forwards,
-      prism-shimmer 1.8s 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
   }
 }
 
@@ -143,14 +132,22 @@ a.cmd-text:hover{text-decoration:underline;text-decoration-color:var(--dim);
 
 .showcase-heading em {
   font-style: normal;
-  /* Prismatic gradient text on the italic emphasis line */
+  /* Prismatic gradient text on the emphasis line. The spectrum runs twice
+     across a 260%-wide gradient, so any slice shows more than one hue, and
+     the slice in view follows the beam. */
   background: linear-gradient(
     105deg,
-    var(--cyan)   0%,
-    var(--emerald) 30%,
-    var(--amber)  65%,
+    var(--cyan)     0%,
+    var(--emerald) 14%,
+    var(--amber)   29%,
+    var(--crimson) 43%,
+    var(--cyan)    57%,
+    var(--emerald) 71%,
+    var(--amber)   86%,
     var(--crimson) 100%
   );
+  background-size: 260% auto;
+  background-position: var(--beam-pos, 50%) center;
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
