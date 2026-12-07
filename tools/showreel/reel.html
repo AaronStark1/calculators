@@ -1,0 +1,1330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>calc reel</title>
+<!--
+  The 48-second calc reel: "one beam, five instruments". Every frame is a pure function of time:
+  window.renderFrame(k) draws output frame k from footage filmed out of the running app
+  (capture.mjs + shots*.mjs: 180 or 90 subframes a second under virtual time) and accumulates three
+  subframes, each drawn with four camera samples, in an RGBA16F target (motion blur), then a
+  restrained bloom and a gentle vignette. The edit (timeline.mjs), the cameras, the four optical
+  transitions (§7: prism iris, spectral beam sweep, chromatic channel split, spectral gamut bar
+  wipe) and the reel's own graphics (the prism title, the cursor or touch disc, captions, the end
+  card) are drawn here; the app's own optical motion (the WebGL2 prism, the beam's reflections, the
+  title split, the pip, the flashes, the ratio bars) is never redrawn: it is in the footage.
+  window.renderAudio() renders the score (lib/score.js). ?aspect=16x9 (1920×1080, 60 fps) or
+  ?aspect=9x16 (1080×1920, 30 fps). Architecture after bookstore/tools/showreel/reel.html; the
+  bloom chain (bright → separable blur → final) after HacktoberFest/specshield-qa/showreel/
+  showreel.html, re-tuned for calc's #151517 so the dark UI stays rich and never washes out.
+
+  House rules (brief §8): only the halo tokens (#151517 #1b1b1e #ededed #a1a1a1 #6e6e73 and the four
+  spectral accents) and their alpha mixes; exactly the app's three families (Newsreader, Geist,
+  Geist Mono) from the cached Google Fonts files, with the app's own fallback stacks; reveals are
+  baseline mask-rises on the app's cubic-bezier(0.2, 0.7, 0.2, 1) and directional sheens, never
+  pops or typewriters; no per-frame grain (a static ordered dither breaks 8-bit banding only).
+-->
+<link rel="stylesheet" href="fonts/stylesheet.css" />
+<style>
+html, body { margin: 0; overflow: hidden; background: #151517; }
+canvas#gl { position: absolute; left: 0; top: 0; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<script type="module">
+import * as TL from "./timeline.mjs";
+import { EASE_RISE, EASE_STANDARD, RUSH_STANDARD, easeRate, clamp01, TOKENS, hexRgb, gamutAt, BANDS, prismDeviation, cauchyIor } from "./lib/optics.js";
+
+// ───────────────────────────── setup ─────────────────────────────
+const params = new URLSearchParams(location.search);
+const ASPECT = params.get("aspect") === "9x16" ? "9x16" : "16x9";
+const V = ASPECT === "9x16";
+const W = V ? 1080 : 1920, H = V ? 1920 : 1080;
+const PAGE = V ? { w: 432, h: 768 } : { w: 1600, h: 900 };
+/** Output px per page CSS px at zoom 1. */
+const S0 = W / PAGE.w;
+/** One "design pixel" at 1080p (the short side). */
+const U = Math.min(W, H) / 1080;
+const FPS = TL.FPS[ASPECT], SUB_FPS = TL.SUB_FPS[ASPECT], SUB = 3, CAM_SAMPLES = 4;
+/** Subframe weights: a triangle over three subframes, an effective 240° shutter. */
+const SUB_W = [0.25, 0.5, 0.25];
+const DURATION = TL.DURATION;
+const MAX_ZOOM = V ? 1.2 : 1.25;
+// the app's own families and fallback stacks (src/styles/halo.css), so ₹ ✓ ⌘ → never render as tofu
+const SERIF = '"Newsreader", "Times New Roman", serif';
+const SANS = '"Geist", ui-sans-serif, system-ui, sans-serif';
+const MONO = '"Geist Mono", ui-monospace, "SF Mono", Menlo, monospace';
+const C = TOKENS;
+const ACCENT = { cyan: C.cyan, emerald: C.emerald, amber: C.amber, crimson: C.crimson, ink: C.ink };
+const rgba = (hex, a) => { const [r, g, b] = hexRgb(hex).map((v) => Math.round(v * 255)); return `rgba(${r},${g},${b},${a})`; };
+/** The tool accent of each segment (src/constants.ts TOOLS). */
+const SEG_ACCENT = { TITLE: "ink", H: "ink", B: "emerald", C: "cyan", A: "amber", BU: "crimson", EM: "amber", E: "ink" };
+
+const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
+const lerp = (a, b, u) => a + (b - a) * u;
+const prog = (t, a, b) => clamp((t - a) / (b - a));
+const smooth = (u) => { u = clamp(u); return u * u * (3 - 2 * u); };
+
+/** Monotone cubic (Fritsch–Carlson) through [time, value] keys: never overshoots. */
+function monotone(keys) {
+  const n = keys.length, xs = keys.map((k) => k[0]), ys = keys.map((k) => k[1]);
+  if (n === 1) return () => ys[0];
+  const d = [], m = new Array(n);
+  for (let i = 0; i < n - 1; i++) d.push((ys[i + 1] - ys[i]) / (xs[i + 1] - xs[i]));
+  m[0] = d[0];
+  m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) { m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], s = a * a + b * b;
+    if (s > 9) { const k = 3 / Math.sqrt(s); m[i] = k * a * d[i]; m[i + 1] = k * b * d[i]; }
+  }
+  return (x) => {
+    if (x <= xs[0]) return ys[0];
+    if (x >= xs[n - 1]) return ys[n - 1];
+    let i = 0;
+    while (x > xs[i + 1]) i++;
+    const h = xs[i + 1] - xs[i], u = (x - xs[i]) / h, u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * ys[i] + (u3 - 2 * u2 + u) * h * m[i] + (-2 * u3 + 3 * u2) * ys[i + 1] + (u3 - u2) * h * m[i + 1];
+  };
+}
+
+// ───────────────────────────── the edit ─────────────────────────────
+const SEGMENTS = TL.SEGMENTS;
+const CUTS = TL.CUTS;
+const T = TL.T;
+const META = {};
+const SHOT_SEGS = Object.keys(SEGMENTS).filter((s) => SEGMENTS[s].shot);
+
+/**
+ * Camera keys per segment: [reel t, cx, cy, zoom] in the shot's page CSS px, or [reel t, anchor,
+ * zoom, [dx, dy]] to centre on an element recorded during capture (its rect at that key's time).
+ */
+const CAMERA = V ? {
+  // the copy button sits by the right rail: the page slides 14 px left for its tap (4.76), then back
+  // 4.55–5.15: 16 px past the page's right edge (feathered), so the #copy tap's ring (to 5.15) stays inside x ≤ 1016
+  H: [[1.1, 216, 384, 1.0], [4.25, 216, 384, 1.0], [4.55, 232, 384, 1.0], [5.15, 232, 384, 1.0], [5.6, 216, 384, 1.0], [10.7, 216, 384, 1.0]],
+  // the gauge's ticks rise into the safe zone once the result is up
+  B: [[9.6, 216, 384, 1.0], [12.55, 216, 384, 1.0], [13.3, 216, 402, 1.0], [16.6, 216, 402, 1.0]],
+  // the keypad's last row (0 . =) is tapped inside the safe zone
+  // 456: the keypad's bottom row (the . tap at 17.2) sits high enough that its ring stays inside y ≤ 1540
+  C: [[15.6, 216, 456, 1.0], [22.65, 216, 456, 1.0]],
+  // the age rows (days lived, weekday, next birthday) inside the safe zone
+  A: [[21.6, 216, 384, 1.0], [24.55, 216, 384, 1.0], [25.3, 216, 512, 1.0], [28.65, 216, 512, 1.0]],
+  BU: [[27.6, 216, 384, 1.0], [36.6, 216, 384, 1.0]],
+  // the principal / interest bar inside the safe zone (the page is already at its last scroll)
+  EM: [[35.6, 216, 384, 1.0], [38.27, 216, 384, 1.0], [38.78, 216, 472, 1.0], [41.65, 216, 472, 1.0]],
+  // the page lowered while the menu is tapped and its sheet is open, back up for the end card
+  E: [[40.6, 228, 298, 1.0], [43.25, 228, 298, 1.0], [44.1, 216, 384, 1.0], [48.0, 216, 384, 1.03]],
+} : {
+  H: [
+    [1.1, 800, 450, 1.0], [4.75, 800, 450, 1.0], [5.75, 880, 420, 1.05], [6.25, 870, 425, 1.045], [7.3, 800, 450, 1.0], [8.2, 800, 450, 1.0],
+    [9.35, "cardBmi", 1.08, [40, 10]], [10.7, "cardBmi", 1.08, [40, 10]],
+  ],
+  B: [
+    [9.6, 800, 450, 1.02], [10.45, 800, 450, 1.02], [10.95, "toolTitle", 1.18, [0, 40]], [11.55, "toolTitle", 1.18, [0, 40]], [11.95, "glassCard", 1.1, [0, 10]],
+    [12.55, "glassCard", 1.1, [0, 10]], [13.4, "gauge", 1.14, [0, -40]], [16.6, "gauge", 1.14, [0, -40]],
+  ],
+  C: [
+    [15.6, 800, 450, 1.04], [16.45, 800, 450, 1.04], [17.2, "keypad", 1.16, [0, -70]], [19.75, "keypad", 1.16, [0, -70]], [20.2, "calcDisplay", 1.12, [0, 40]],
+    [20.6, "calcDisplay", 1.12, [0, 40]], [21.1, "toolTitle", 1.08, [0, 120]], [22.65, "toolTitle", 1.08, [0, 120]],
+  ],
+  A: [
+    [21.6, 800, 450, 1.0], [22.3, 800, 450, 1.0], [22.9, "name", 1.1, [80, 40]], [24.3, "name", 1.1, [80, 40]], [25.5, "panel", 1.14, [-60, 0]],
+    [26.3, "panel", 1.14, [-60, 0]], [27.0, "toolTitle", 1.08, [0, 80]], [28.65, "toolTitle", 1.08, [0, 80]],
+  ],
+  BU: [
+    [27.6, 800, 450, 1.0], [29.3, 800, 450, 1.0], [30.4, "glassCard", 1.06, [0, 0]], [31.7, "glassCard", 1.06, [0, 0]], [32.35, "panel", 1.18, [-30, -20]],
+    [34.4, "panel", 1.18, [-30, -20]], [35.5, "glassCard", 1.06, [0, 0]], [36.6, "glassCard", 1.06, [0, 0]],
+  ],
+  EM: [
+    [35.6, 800, 450, 1.02], [36.3, 800, 450, 1.02], [36.75, "toolTitle", 1.12, [0, 60]], [37.25, "toolTitle", 1.12, [0, 60]], [37.75, "glassCard", 1.04, [0, 0]],
+    [38.3, "glassCard", 1.04, [0, 0]], [39.1, "figure", 1.16, [120, 60]], [41.65, "figure", 1.16, [120, 60]],
+  ],
+  E: [[40.6, 800, 450, 1.0], [43.2, 800, 450, 1.0], [48.0, 820, 452, 1.04]],
+};
+
+function shotIndex(seg, T) {
+  const meta = META[SEGMENTS[seg].shot];
+  return clamp(Math.round((T - SEGMENTS[seg].from) * meta.fps), 0, meta.frames.length - 1);
+}
+/** An anchor's rect [x, y, w, h] (page px) at reel time T, from the nearest recorded frame. */
+function anchorAt(seg, name, T) {
+  const frames = META[SEGMENTS[seg].shot]?.frames;
+  if (!frames) return null;
+  let i = shotIndex(seg, T);
+  i -= i % 3;
+  for (let k = i; k >= 0; k -= 3) if (frames[k].a && frames[k].a[name]) return frames[k].a[name];
+  for (let k = i; k < frames.length; k += 3) if (frames[k].a && frames[k].a[name]) return frames[k].a[name];
+  return null;
+}
+/** The app's --beam-x at reel time T in a segment (recorded every subframe). */
+function beamAt(seg, T) {
+  const f = META[SEGMENTS[seg].shot]?.frames;
+  if (!f) return 0.5;
+  const i = shotIndex(seg, T);
+  for (let k = i; k >= 0; k--) if (Number.isFinite(f[k].bx)) return f[k].bx;
+  return 0.5;
+}
+const reelOf = (seg, t) => t + SEGMENTS[seg].from;
+
+/**
+ * How far (page px) a 9:16 camera may look past the page's edges: [top, right, bottom, left]. The
+ * phone layout puts some taps and results under the platform's overlays (the menu button in the top
+ * bar, the copy button by the right rail, the keypad's last row, the age rows and the EMI bar in the
+ * bottom 380 px); the camera moves the page instead, and the exposed edge feathers into #151517.
+ */
+const CAM_EDGE = V ? { H: [0, 16, 0, 0], B: [0, 0, 40, 0], C: [0, 0, 90, 0], A: [0, 0, 140, 0], EM: [0, 0, 100, 0], E: [110, 16, 0, 0] } : {};
+const CAM = {};
+function buildCameras() {
+  for (const [seg, keys] of Object.entries(CAMERA)) {
+    const pts = keys.map((k) => {
+      if (typeof k[1] === "string") {
+        const r = anchorAt(seg, k[1], k[0]);
+        if (!r) throw new Error(`camera ${seg}: no anchor "${k[1]}" at ${k[0]}`);
+        const [dx, dy] = k[3] ?? [0, 0];
+        return [k[0], r[0] + r[2] / 2 + dx, r[1] + r[3] / 2 + dy, k[2]];
+      }
+      return k;
+    });
+    const fx = monotone(pts.map((p) => [p[0], p[1]]));
+    const fy = monotone(pts.map((p) => [p[0], p[2]]));
+    const fz = monotone(pts.map((p) => [p[0], p[3]]));
+    const [et, er, eb, el] = CAM_EDGE[seg] ?? [0, 0, 0, 0];
+    CAM[seg] = (T) => {
+      const z = clamp(fz(T), 1, MAX_ZOOM);
+      const hw = PAGE.w / 2 / z, hh = PAGE.h / 2 / z;
+      return [clamp(fx(T), hw - el, PAGE.w - hw + er), clamp(fy(T), hh - et, PAGE.h - hh + eb), z];
+    };
+  }
+  CAM.TITLE = (T) => [PAGE.w / 2, PAGE.h / 2, 1 + 0.03 * smooth(prog(T, 0, 2.63))];
+}
+/** Page px → output px through a camera. */
+const toScreen = (cam, x, y) => [(x - cam[0]) * cam[2] * S0 + W / 2, (y - cam[1]) * cam[2] * S0 + H / 2];
+
+// ───────────────────────────── overlays (2D) ─────────────────────────────
+const overlay = [0, 1, 2].map(() => {
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  c.getContext("2d", { willReadFrequently: true });
+  return c;
+});
+function setFont(g, weight, size, family, tracking = 0, style = "normal") {
+  g.font = `${style} ${weight} ${size}px ${family}`;
+  g.letterSpacing = `${tracking * size}px`;
+}
+const textWidth = (g, s) => g.measureText(s).width - (parseFloat(g.letterSpacing) || 0);
+
+/**
+ * Type rising from behind its own baseline mask (translateY 105 % → 0 on the app's .rise curve).
+ * `sheen` sweeps a directional spectral band across the glyphs (the wordmark's own gradient).
+ */
+function maskText(g, text, x, y, size, color, t0, Tn, { dur = 0.82, align = "left", sheen = null, beamX = null, halo = false } = {}) {
+  const u = EASE_RISE(prog(Tn, t0, t0 + dur));
+  if (u <= 0) return 0;
+  const w = textWidth(g, text);
+  const left = align === "center" ? x - w / 2 : align === "right" ? x - w : x;
+  const dy = size * 1.05 * (1 - u);
+  g.save();
+  g.beginPath();
+  g.rect(left - size * 0.4, y - size * 1.1, w + size * 0.8, size * 1.42);
+  g.clip();
+  g.textAlign = "left";
+  g.textBaseline = "alphabetic";
+  if (halo) {
+    // the app's readability halo (.copy text-shadow: 0 0 22px rgba(21,21,23,.55)), for type over the spectrum
+    g.shadowColor = rgba(C.bg, 0.7);
+    g.shadowBlur = size * 0.32;
+    g.fillStyle = rgba(C.bg, 0.01);
+    g.fillText(text, left, y + dy);
+    g.shadowBlur = 0;
+    g.shadowColor = "transparent";
+  }
+  g.fillStyle = color;
+  g.fillText(text, left, y + dy);
+  if (sheen !== null || beamX !== null) {
+    let grad;
+    if (beamX !== null) {
+      // exactly the app's .wordmark (LandingPage.css): a 300%-wide gradient, ink 0–34 %, cyan 41,
+      // emerald 47, amber 53, crimson 59, ink 66–100 %, at background-position (1 − --beam-x) × 100 %
+      const p = 1 - beamX, x0 = left - 2 * w * p;
+      grad = g.createLinearGradient(x0, 0, x0 + 3 * w, 0);
+      [[0, C.ink], [0.34, C.ink], [0.41, C.cyan], [0.47, C.emerald], [0.53, C.amber], [0.59, C.crimson], [0.66, C.ink], [1, C.ink]].forEach(([o, c]) => grad.addColorStop(o, c));
+    } else {
+      // the title's sweep: ink · cyan · emerald · amber · crimson · ink, crossing once
+      const bandW = w * 0.9;
+      const cx = left - bandW + (w + 2 * bandW) * sheen;
+      grad = g.createLinearGradient(cx - bandW / 2, 0, cx + bandW / 2, 0);
+      grad.addColorStop(0, rgba(C.ink, 0));
+      grad.addColorStop(0.2, rgba(C.cyan, 0.95));
+      grad.addColorStop(0.4, rgba(C.emerald, 0.95));
+      grad.addColorStop(0.6, rgba(C.amber, 0.95));
+      grad.addColorStop(0.8, rgba(C.crimson, 0.95));
+      grad.addColorStop(1, rgba(C.ink, 0));
+    }
+    g.globalCompositeOperation = "source-atop";
+    g.fillStyle = grad;
+    g.fillRect(left - size, y - size * 1.2 + dy, w + size * 2, size * 1.6);
+    g.globalCompositeOperation = "source-over";
+  }
+  g.restore();
+  return w;
+}
+
+/** The brand mark (public/favicon.svg / SiteNav BrandMark): an equilateral-ish ink triangle, apex up. */
+function triPath(g, cx, cy, side) {
+  const R = side / Math.sqrt(3);
+  g.beginPath();
+  g.moveTo(cx, cy - R);
+  g.lineTo(cx + side / 2, cy + R / 2);
+  g.lineTo(cx - side / 2, cy + R / 2);
+  g.closePath();
+}
+
+// ── the title (drawn on #151517, in its own slowly pushing 1.00 → 1.03 space) ──
+const TITLE_L = V
+  ? { cx: 540, cy: 720, side: 150, wordY: 1080, word: 210, ruleY: 1134, ruleW: 380, kickY: 1196, kick: 22 }
+  : { cx: 960, cy: 392, side: 132, wordY: 668, word: 168, ruleY: 712, ruleW: 380, kickY: 762, kick: 19 };
+/** The prism title's optics: a white ray onto the left face at 48° incidence, four Cauchy bands out of the right face. */
+const TITLE_OPTICS = (() => {
+  const L = TITLE_L, s = L.side, R = s / Math.sqrt(3);
+  const top = [L.cx, L.cy - R], br = [L.cx + s / 2, L.cy + R / 2], bl = [L.cx - s / 2, L.cy + R / 2];
+  const theta = 48;
+  // left face: bl → top; inward normal (0.866, 0.5) in y-down screen space; the ray comes up from the lower left
+  const nIn = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+  const rot = (v, deg) => { const a = (deg * Math.PI) / 180; return [v[0] * Math.cos(a) - v[1] * Math.sin(a), v[0] * Math.sin(a) + v[1] * Math.cos(a)]; };
+  const dirIn = rot(nIn, -theta);
+  const entry = [bl[0] + (top[0] - bl[0]) * 0.46, bl[1] + (top[1] - bl[1]) * 0.46];
+  const bands = BANDS.map((b) => {
+    const dev = prismDeviation(theta, b.ior).deviation;
+    const out = rot(dirIn, dev); // deviated toward the base (clockwise on screen)
+    // the internal ray, for the exit point on the right face (top → br)
+    const r1 = Math.asin(Math.sin((theta * Math.PI) / 180) / b.ior);
+    const dInt = rot(nIn, -(r1 * 180) / Math.PI);
+    const ex = segHit(entry, dInt, top, br);
+    return { ...b, dev, dir: out, exit: ex };
+  });
+  const exit = [bands.reduce((a, b) => a + b.exit[0], 0) / bands.length, bands.reduce((a, b) => a + b.exit[1], 0) / bands.length];
+  return { top, br, bl, entry, dirIn, bands, theta, exit };
+})();
+/** The title light's shader parameters at reel time Tn (title space: the output frame, pushed about its centre). */
+function titleLight(Tn) {
+  const O = TITLE_OPTICS;
+  const reach = EASE_STANDARD(prog(Tn, T.rayIn, T.strike));
+  const fan = EASE_RISE(prog(Tn, T.strike, T.strike + 0.9));
+  const glint = Tn >= T.strike ? Math.exp(-(Tn - T.strike) / 0.35) : 0;
+  return { entry: O.entry, dirIn: O.dirIn, exit: O.exit, dirs: O.bands.map((b) => b.dir), reach, fan, glint, zoom: CAM.TITLE(Tn)[2], tri: [TITLE_L.cx, TITLE_L.cy, TITLE_L.side] };
+}
+function segHit(o, d, a, b) {
+  const ex = b[0] - a[0], ey = b[1] - a[1];
+  const den = d[0] * ey - d[1] * ex;
+  const ox = a[0] - o[0], oy = a[1] - o[1];
+  const t = (ox * ey - oy * ex) / den;
+  return [o[0] + d[0] * t, o[1] + d[1] * t];
+}
+
+function drawTitle(g, Tn, cam) {
+  const t1 = CUTS[0];
+  if (Tn > t1.at + t1.dur + 0.02) return;
+  const L = TITLE_L;
+  g.save();
+  // the title's own space: scaled about the frame centre by the camera's slow push
+  g.translate(W / 2, H / 2);
+  g.scale(cam[2], cam[2]);
+  g.translate(-W / 2, -H / 2);
+  // 1–2. the white incident ray and the four-band fan are light, drawn in the shader (titleLight)
+  // 3. the brand triangle: present from the start, its fill opening into the iris as T1 begins
+  const fill = 1 - smooth(prog(Tn, t1.at, t1.at + 0.12));
+  if (fill > 0) {
+    triPath(g, L.cx, L.cy, L.side);
+    g.fillStyle = rgba(C.ink, fill);
+    g.fill();
+  }
+  // 4. calc rises (0.50) with a spectral sheen crossing it left to right
+  setFont(g, 400, L.word, SERIF, -0.035);
+  const sheen = prog(Tn, T.word + 0.12, T.word + 1.15);
+  const ww = maskText(g, TL.TITLE.word, L.cx, L.wordY, L.word, C.ink, T.word, Tn, { dur: 0.82, align: "center", sheen: sheen > 0 && sheen < 1 ? sheen : null });
+  // 5. a 1 px --line-strong rule wipes under it (1.00, 0.40 s)
+  const ru = EASE_STANDARD(prog(Tn, T.rule, T.rule + 0.4));
+  if (ru > 0) {
+    g.fillStyle = rgba("#ffffff", 0.22);
+    const rw = Math.max(L.ruleW, ww * 1.1);
+    g.fillRect(L.cx - rw / 2, L.ruleY, rw * ru, Math.max(1, U));
+  }
+  // 6. the tracked kicker
+  setFont(g, 600, L.kick, SANS, 0.24);
+  maskText(g, TL.TITLE.kicker, L.cx, L.kickY, L.kick, C.muted, T.kicker, Tn, { dur: 0.7, align: "center" });
+  g.restore();
+}
+/** The title's iris origin in output px (the brand triangle's centroid, through its push). */
+function titleOrigin(Tn) {
+  const z = CAM.TITLE(Tn)[2];
+  return [W / 2 + (TITLE_L.cx - W / 2) * z, H / 2 + (TITLE_L.cy - H / 2) * z, (TITLE_L.side / 2) * z];
+}
+
+// ── the cursor (16:9) and the touch disc (9:16) ──
+/** A precision arrow: --ink fill, a 1.5 px --bg keyline, a soft ambient drop. */
+const ARROW = new Path2D("M1 1 L1 22.6 L6.3 17.4 L10.1 26.1 L13.9 24.5 L10.2 15.9 L17.6 15.9 Z");
+function pressState(meta, t) {
+  let pressed = false, ringAge = Infinity, ringAt = null;
+  for (const p of meta.presses) {
+    if (t >= p.down) {
+      const age = t - p.down;
+      if (age < ringAge) { ringAge = age; ringAt = p; }
+      if (t < p.up) pressed = true;
+    }
+  }
+  return { pressed, ringAge, ringAt };
+}
+/** The press acknowledgement: a 1.5 px spectral ring, 8 → 26 px over 360 ms (cyan core, ink outer). */
+function ring(g, x, y, age, scale, dur = 0.36, r0 = 8, r1 = 26) {
+  if (age < 0 || age > dur) return;
+  const u = EASE_RISE(age / dur);
+  const r = (r0 + (r1 - r0) * u) * scale;
+  const a = 1 - smooth(prog(age, dur * 0.45, dur));
+  g.lineWidth = 1.5 * scale;
+  g.strokeStyle = rgba(C.cyan, 0.95 * a);
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = rgba(C.ink, 0.55 * a);
+  g.beginPath(); g.arc(x, y, r + 2.2 * scale, 0, Math.PI * 2); g.stroke();
+}
+function drawCursor(g, seg, Tn, cam) {
+  const meta = META[SEGMENTS[seg].shot];
+  if (!meta) return;
+  if (meta.input === "touch") return drawTouch(g, seg, Tn, cam);
+  const i = shotIndex(seg, Tn);
+  const f = meta.frames[i];
+  const t = Tn - SEGMENTS[seg].from;
+  const scale = S0 * (0.92 + 0.08 * cam[2]);
+  const { pressed, ringAge, ringAt } = pressState(meta, t);
+  if (ringAt) {
+    const [rx, ry] = toScreen(cam, ringAt.x, ringAt.y);
+    ring(g, rx, ry, ringAge, scale);
+  }
+  if (!f || !f.m) return;
+  let shown = 0;
+  for (let k = i; k >= 0 && meta.frames[k].m; k--) shown++;
+  const appear = EASE_RISE(clamp(shown / meta.fps / 0.12));
+  if (appear <= 0) return;
+  // four sub-samples across this subframe's exposure, accumulated additively (a box filter, as the
+  // camera samples are): a fast glide reads as continuous blur, never as stepped copies
+  const at = (o) => {
+    const k = o < 0 ? i - 1 : i + 1;
+    const n = meta.frames[clamp(k, 0, meta.frames.length - 1)]?.m ?? f.m;
+    const w = Math.abs(o);
+    return toScreen(cam, f.m[0] + (n[0] - f.m[0]) * w, f.m[1] + (n[1] - f.m[1]) * w);
+  };
+  const pts = [-0.375, -0.125, 0.125, 0.375].map(at);
+  const s = scale * appear;
+  const x0 = Math.floor(Math.min(...pts.map((p) => p[0])) - 12 * s), y0 = Math.floor(Math.min(...pts.map((p) => p[1])) - 12 * s);
+  const x1 = Math.ceil(Math.max(...pts.map((p) => p[0])) + 34 * s), y1 = Math.ceil(Math.max(...pts.map((p) => p[1])) + 40 * s);
+  const cw = Math.max(1, x1 - x0), ch = Math.max(1, y1 - y0);
+  if (cursorCanvas.width < cw || cursorCanvas.height < ch) { cursorCanvas.width = Math.max(cursorCanvas.width, cw); cursorCanvas.height = Math.max(cursorCanvas.height, ch); }
+  const c2 = cursorCanvas.getContext("2d");
+  c2.setTransform(1, 0, 0, 1, 0, 0);
+  c2.clearRect(0, 0, cursorCanvas.width, cursorCanvas.height);
+  c2.globalCompositeOperation = "lighter";
+  c2.globalAlpha = 0.25;
+  for (const [x, y] of pts) {
+    c2.save();
+    c2.translate(x - x0, y - y0);
+    c2.scale(s, s);
+    if (pressed) c2.translate(1.5, 1.5);
+    c2.translate(-1, -1);
+    c2.shadowColor = "rgba(0,0,0,0.45)";
+    c2.shadowBlur = 6;
+    c2.shadowOffsetY = 1.5;
+    c2.fillStyle = C.ink;
+    c2.fill(ARROW);
+    c2.shadowColor = "transparent";
+    c2.lineWidth = 1.5;
+    c2.lineJoin = "round";
+    c2.strokeStyle = C.bg;
+    c2.stroke(ARROW);
+    c2.restore();
+  }
+  c2.globalAlpha = 1;
+  c2.globalCompositeOperation = "source-over";
+  g.drawImage(cursorCanvas, 0, 0, cw, ch, x0, y0, cw, ch);
+}
+const cursorCanvas = document.createElement("canvas");
+cursorCanvas.width = 256;
+cursorCanvas.height = 256;
+// CPU-backed like the overlays. A GPU-accelerated source drawn into a software canvas makes Chrome
+// promote the destination to the GPU (willReadFrequently notwithstanding): the overlay then
+// rasterises with 4-sample MSAA edges for the rest of the page's life, so the same frame would
+// render differently depending on whether a cursor frame came before it.
+cursorCanvas.getContext("2d", { willReadFrequently: true });
+/** The touch disc (brief §6.3): 36 px glass ring, 2 px --ink stroke, a halo in the tool's accent. */
+function drawTouch(g, seg, Tn, cam) {
+  const meta = META[SEGMENTS[seg].shot];
+  const t = Tn - SEGMENTS[seg].from;
+  const size = 36 * U * 1.25;
+  const accent = ACCENT[SEG_ACCENT[seg]] ?? C.ink;
+  let vis = 0, pressed = false, pos = null;
+  for (const p of meta.presses) {
+    const a = prog(t, p.down - 0.22, p.down - 0.06), b = 1 - prog(t, p.up + 0.12, p.up + 0.3);
+    const v = Math.min(a, b);
+    if (v > vis) { vis = v; pos = [p.x, p.y]; }
+    // drawn pressed for at least a standard press (PRESS_S): the 9:16 taps that stand in for 16:9
+    // keystrokes are held only 2/90 s, so they sit within a frame of the score's key tick
+    if (t >= p.down && t < Math.max(p.up, p.down + TL.PRESS_S)) pressed = true;
+  }
+  for (const s of meta.scrolls ?? []) {
+    if (!s.finger) continue;
+    const a = prog(t, s.at - 0.22, s.at - 0.06), b = 1 - prog(t, s.at + s.dur + 0.12, s.at + s.dur + 0.3);
+    const v = Math.min(a, b);
+    if (v > vis) {
+      vis = v;
+      const u = easeInOut(prog(t, s.at, s.at + s.dur));
+      const travel = Math.min(Math.abs(s.to - s.from), s.finger[2] ?? 260) * Math.sign(s.to - s.from);
+      pos = [s.finger[0], s.finger[1] - travel * u];
+    }
+    if (t >= s.at && t < s.at + s.dur) pressed = true;
+  }
+  const { ringAge, ringAt } = pressState(meta, t);
+  if (ringAt) {
+    const [rx, ry] = toScreen(cam, ringAt.x, ringAt.y);
+    ring(g, rx, ry, ringAge, size / 36 * 1.1, 0.4, 14, 34);
+  }
+  if (vis <= 0 || !pos) return;
+  const [x, y] = toScreen(cam, pos[0], pos[1]);
+  const r = (size / 2) * EASE_RISE(vis) * (pressed ? 0.84 : 1);
+  g.save();
+  g.shadowColor = rgba(accent, 0.55 * vis);
+  g.shadowBlur = 18 * U;
+  g.fillStyle = rgba(C.ink, 0.18 * vis);
+  g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  g.shadowBlur = 0;
+  g.shadowColor = "transparent";
+  g.lineWidth = 2 * U;
+  g.strokeStyle = rgba(C.ink, 0.95 * vis);
+  g.stroke();
+  g.restore();
+}
+const easeInOut = (u) => ((u = clamp(u)) < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2);
+
+// ── the end card: drawn in E's page space over the real prism (the copy and nav faded by capture-side CSS) ──
+// 16:9: the upper left of the hero's own grid (x 248, the copy's left edge), above the spectral fan the
+// app's idle pointer settles into across the end card; the two addresses share one row
+const END_L = V
+  ? { x: 34, markY: 132, mark: 16, wordY: 220, word: 86, kickY: 262, kick: 9.2, urlY: 296, url: 10.5, gap: 30, row: false }
+  : { x: 248, markY: 128, mark: 28, wordY: 282, word: 136, kickY: 334, kick: 13.5, urlY: 362, url: 14.5, gap: 44, row: true };
+function drawEndCard(g, Tn, cam) {
+  if (Tn < T.endMark - 0.05) return;
+  const L = END_L;
+  g.save();
+  g.translate(W / 2, H / 2);
+  g.scale(cam[2] * S0, cam[2] * S0);
+  g.translate(-cam[0], -cam[1]);
+  // the brand mark (a white triangle), rising
+  const mu = EASE_RISE(prog(Tn, T.endMark, T.endMark + 0.7));
+  if (mu > 0) {
+    g.save();
+    g.beginPath();
+    g.rect(L.x - 4, L.markY - L.mark * 1.2, L.mark * 2.4, L.mark * 1.5);
+    g.clip();
+    triPath(g, L.x + L.mark * 0.62, L.markY - L.mark * 0.36 + L.mark * 1.3 * (1 - mu), L.mark * 1.22);
+    g.fillStyle = C.ink;
+    g.fill();
+    g.restore();
+  }
+  // calc (Newsreader at opsz 72), its sheen following the app's own measured --beam-x
+  setFont(g, 400, L.word, SERIF, -0.035);
+  const beam = beamAt("E", Tn);
+  maskText(g, TL.END_CARD.word, L.x - L.word * 0.02, L.wordY, L.word, C.ink, T.endMark + 0.08, Tn, { dur: 0.86, beamX: beam, halo: true });
+  setFont(g, 600, L.kick, SANS, 0.16);
+  maskText(g, TL.END_CARD.kicker, L.x, L.kickY, L.kick, C.muted, T.endKicker, Tn, { dur: 0.72, halo: true });
+  // the two addresses, in the app's chip style (rgba(255,255,255,.04) fill, 1 px --line)
+  TL.END_CARD.urls.forEach((url, i) => {
+    const t0 = T.endUrls[i];
+    const u = EASE_RISE(prog(Tn, t0, t0 + 0.7));
+    if (u <= 0) return;
+    setFont(g, 500, L.url, SANS, 0.01);
+    const tw = textWidth(g, url);
+    const padX = L.url * 0.95, h = L.url * 2.3;
+    let x0 = L.x;
+    if (L.row && i > 0) {
+      setFont(g, 500, L.url, SANS, 0.01);
+      x0 = L.x + textWidth(g, TL.END_CARD.urls[0]) + padX * 2 + L.url * 0.8;
+    }
+    const y = L.row ? L.urlY : L.urlY + i * (h + L.url * 0.7);
+    g.save();
+    g.beginPath();
+    g.rect(x0 - 6, y - 4, tw + padX * 2 + 12, h + 8);
+    g.clip();
+    const dy = (h + 8) * 1.05 * (1 - u);
+    g.fillStyle = "rgba(27,27,30,0.72)";
+    g.strokeStyle = "rgba(255,255,255,0.12)";
+    g.lineWidth = 1;
+    g.beginPath();
+    g.roundRect(x0, y + dy, tw + padX * 2, h, h / 2);
+    g.fill();
+    g.stroke();
+    setFont(g, 500, L.url, SANS, 0.01);
+    g.fillStyle = i === 0 ? C.ink : C.muted;
+    g.textBaseline = "middle";
+    g.fillText(url, x0 + padX, y + dy + h / 2 + L.url * 0.04);
+    g.restore();
+  });
+  g.restore();
+}
+
+// ── captions (9:16 only): the app's frosted pill with a 3 px accent bar ──
+const CAP = { size: 25, padX: 26, padY: 18, bar: 3, radius: 10 };
+function captionRect(g, cap) {
+  setFont(g, 600, CAP.size, SANS, 0.14);
+  const tw = textWidth(g, cap.text);
+  const w = tw + CAP.padX * 2 + CAP.bar, h = CAP.size * 0.76 + CAP.padY * 2;
+  return { x: Math.round((W - w) / 2), y: cap.y ?? 252, w, h, tw };
+}
+let NO_CAPTIONS = false;
+function drawCaptions(g, Tn) {
+  if (!V || NO_CAPTIONS) return;
+  for (const cap of CAPTIONS_V) {
+    if (Tn < cap.from || Tn > cap.to + TL.CAPTION_MS) continue;
+    const u = EASE_RISE(prog(Tn, cap.from, cap.from + TL.CAPTION_MS));
+    const v = EASE_RISE(prog(Tn, cap.to, cap.to + TL.CAPTION_MS));
+    if (u <= 0 || v >= 1) continue;
+    const r = captionRect(g, cap);
+    const accentKey = cap.flip && Tn >= cap.flip.at ? cap.flip.accent : cap.accent;
+    const accent = ACCENT[accentKey];
+    g.save();
+    g.beginPath();
+    g.rect(r.x - 4, r.y - 4, r.w + 8, r.h + 8);
+    g.clip();
+    g.translate(0, (r.h + 8) * 1.05 * (1 - u) - (r.h + 8) * 1.05 * v);
+    g.fillStyle = "rgba(27,27,30,0.88)";
+    g.strokeStyle = "rgba(255,255,255,0.22)";
+    g.lineWidth = 1;
+    g.beginPath();
+    g.roundRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, CAP.radius);
+    g.fill();
+    g.stroke();
+    // the 3 px spectral accent bar at the left edge, inside the radius
+    g.save();
+    g.beginPath();
+    g.roundRect(r.x + 0.5, r.y + 0.5, r.w - 1, r.h - 1, CAP.radius);
+    g.clip();
+    g.fillStyle = accent;
+    g.fillRect(r.x, r.y, CAP.bar, r.h);
+    g.restore();
+    setFont(g, 600, CAP.size, SANS, 0.14);
+    g.fillStyle = C.ink;
+    g.textBaseline = "middle";
+    g.fillText(cap.text, r.x + CAP.bar + CAP.padX, r.y + r.h / 2 + CAP.size * 0.04);
+    g.restore();
+  }
+}
+/** 9:16 caption tops come from timeline.mjs (output px, inside the safe zone y 220–1540). */
+const CAPTIONS_V = TL.CAPTIONS.map((c) => ({ ...c, y: c.y ?? 252 }));
+
+/** The thumbnail's frosted play glyph (brief §8). */
+let PLAY = false;
+function drawPlay(g) {
+  const x = V ? W / 2 : 0.66 * W, y = V ? H * 0.5 : 0.5 * H, R = 64 * U;
+  g.save();
+  g.fillStyle = "rgba(27,27,30,0.75)";
+  g.beginPath(); g.arc(x, y, R, 0, Math.PI * 2); g.fill();
+  g.lineWidth = 1.5 * U;
+  g.strokeStyle = "rgba(255,255,255,0.22)";
+  g.stroke();
+  const a = R * 0.36;
+  g.beginPath();
+  g.moveTo(x - a * 0.62, y - a);
+  g.lineTo(x + a * 1.02, y);
+  g.lineTo(x - a * 0.62, y + a);
+  g.closePath();
+  g.lineJoin = "round";
+  g.lineWidth = 2.2 * U;
+  g.strokeStyle = rgba(C.cyan, 0.9);
+  g.stroke();
+  g.fillStyle = C.ink;
+  g.fill();
+  g.restore();
+}
+
+const dirty = [false, false, false];
+function drawSide(k, seg, Tn, cam) {
+  const g = overlay[k].getContext("2d");
+  g.clearRect(0, 0, W, H);
+  dirty[k] = true;
+  if (!seg) return;
+  if (seg === "TITLE") return drawTitle(g, Tn, cam);
+  if (seg === "E") drawEndCard(g, Tn, cam);
+  drawCursor(g, seg, Tn, cam);
+}
+function drawTop(Tn) {
+  const g = overlay[2].getContext("2d");
+  g.clearRect(0, 0, W, H);
+  drawCaptions(g, Tn);
+  if (PLAY) drawPlay(g);
+}
+
+// ───────────────────────────── WebGL ─────────────────────────────
+const canvas = document.getElementById("gl");
+canvas.width = W;
+canvas.height = H;
+canvas.style.width = W + "px";
+canvas.style.height = H + "px";
+const gl = canvas.getContext("webgl2", { antialias: false, premultipliedAlpha: false, preserveDrawingBuffer: true, alpha: false });
+if (!gl.getExtension("EXT_color_buffer_float")) throw new Error("EXT_color_buffer_float is required");
+
+const VERT = `#version 300 es
+in vec2 aPos; out vec2 vUv;
+void main() { vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }`;
+
+const SCENE_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform vec2 uRes, uPage;
+uniform float uS0, uWeight, uU;
+uniform sampler2D uA, uB, uOA, uOB, uTop;
+uniform vec3 uCamA, uCamB;
+uniform int uHasA, uHasB, uMode;
+uniform vec4 uP1, uP2, uP3;
+uniform vec3 uAccent;
+uniform int uTitleA;
+uniform vec4 uFeatherA, uFeatherB; // page px of feather at exposed edges: top, right, bottom, left
+uniform vec4 uTl0, uTl1, uTl2;   // (entry, dirIn) · (exit, reach, fan) · (tri cx, cy, side, zoom)
+uniform vec2 uTlBand[4];          // the bands' exit directions: crimson, amber, emerald, cyan
+uniform float uTlGlint;
+const vec3 BG = vec3(21.0, 21.0, 23.0) / 255.0;
+const vec3 INK = vec3(237.0, 237.0, 237.0) / 255.0;
+const vec3 CYAN = vec3(0.0, 212.0, 255.0) / 255.0;
+const vec3 EMERALD = vec3(0.0, 240.0, 144.0) / 255.0;
+const vec3 AMBER = vec3(255.0, 176.0, 32.0) / 255.0;
+const vec3 CRIMSON = vec3(255.0, 51.0, 85.0) / 255.0;
+const float PI = 3.14159265359;
+
+float band(float x, float w) { return exp(-x * x / (w * w)); }
+/** Distance from p to the segment a–b. */
+float segDist(vec2 p, vec2 a, vec2 b) { vec2 ab = b - a; float h = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0); return length(p - a - ab * h); }
+/**
+ * The title's light (§6.1 TITLE), in float: a soft ambient pool round the brand triangle, the white
+ * incident ray, and four Cauchy bands leaving the right face at their real deviations, each with
+ * Gaussian edges and energy that falls off along the fan. Title space is pushed about the centre.
+ */
+vec3 titleLight(vec2 px) {
+  float z = uTl2.w;
+  vec2 p = uRes * 0.5 + (px - uRes * 0.5) / z;
+  vec2 tri = uTl2.xy;
+  float side = uTl2.z;
+  vec3 c = vec3(0.0);
+  // ambient: a cool pool at the glass and a faint warm spill toward the fan
+  float dt = length(p - tri) / (side * 3.2);
+  c += CYAN * 0.045 * exp(-dt * dt) + EMERALD * 0.012 * exp(-dt * dt * 0.5);
+  vec2 ex = uTl1.xy;
+  vec2 warm = ex + normalize(uTlBand[1]) * side * 3.0;
+  float dw = length(p - warm) / (side * 4.5);
+  c += AMBER * 0.02 * exp(-dw * dw) + CRIMSON * 0.01 * exp(-dw * dw * 0.7);
+  // the incident ray: from far off the left edge to its current tip
+  vec2 dirIn = uTl0.zw;
+  vec2 entry = uTl0.xy;
+  vec2 p0 = entry - dirIn * 2.4 * uRes.x;
+  vec2 tip = mix(p0, entry, uTl1.z);
+  if (uTl1.z > 0.0) {
+    float d = segDist(p, p0, tip);
+    c += vec3(1.0) * (band(d, 1.5 * uU) * 1.1 + band(d, 7.0 * uU) * 0.22 + band(d, 22.0 * uU) * 0.05);
+  }
+  // the fan: four contiguous bands between consecutive deviation angles, the last as wide again
+  float fan = uTl1.w;
+  if (fan > 0.0) {
+    vec2 q = p - ex;
+    float r = length(q);
+    float ang = atan(q.y, q.x);
+    float a0 = atan(uTlBand[0].y, uTlBand[0].x), a1 = atan(uTlBand[1].y, uTlBand[1].x), a2 = atan(uTlBand[2].y, uTlBand[2].x), a3 = atan(uTlBand[3].y, uTlBand[3].x);
+    float a4 = a3 + (a3 - a2);
+    float feather = 0.0042 + 0.9 * uU / max(r, 1.0);
+    float len = 1.5 * uRes.x * fan;
+    // the light reaches len, with a soft leading edge; strongest at the glass, fading with distance
+    float reach = 1.0 - smoothstep(len * 0.82, len, r);
+    float fall = exp(-r / (0.62 * uRes.x)) * smoothstep(0.0, 14.0 * uU, r);
+    float s = reach * fall;
+    float w0 = smoothstep(a0 - feather, a0 + feather, ang) - smoothstep(a1 - feather, a1 + feather, ang);
+    float w1 = smoothstep(a1 - feather, a1 + feather, ang) - smoothstep(a2 - feather, a2 + feather, ang);
+    float w2 = smoothstep(a2 - feather, a2 + feather, ang) - smoothstep(a3 - feather, a3 + feather, ang);
+    float w3 = smoothstep(a3 - feather, a3 + feather, ang) - smoothstep(a4 - feather, a4 + feather, ang);
+    c += (CRIMSON * w0 + AMBER * w1 + EMERALD * w2 + CYAN * w3) * s * 0.78;
+    // a brighter core along each band's own deviation, and a soft halo round the whole fan
+    float core = band(ang - a0, 0.006) + band(ang - a1, 0.006) + band(ang - a2, 0.006) + band(ang - a3, 0.006);
+    c += vec3(1.0) * core * s * 0.10;
+    float halo = smoothstep(a0 - 0.06, a0, ang) * (1.0 - smoothstep(a4, a4 + 0.06, ang));
+    c += mix(AMBER, CYAN, clamp((ang - a0) / max(a4 - a0, 1e-3), 0.0, 1.0)) * halo * s * 0.05;
+  }
+  // the strike's glint at the exit point
+  float dg = length(p - ex) / (side * 0.22);
+  c += vec3(1.0) * uTlGlint * 0.5 * exp(-dg * dg);
+  return c;
+}
+/** Footage through a camera, or the page colour outside it (an exposed edge feathers into it). */
+vec3 footage(sampler2D tex, vec3 cam, vec2 px, int has, vec4 f) {
+  if (has == 0) return BG;
+  vec2 css = (px - uRes * 0.5) / (cam.z * uS0) + cam.xy;
+  vec2 uv = css / uPage;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return BG;
+  vec3 c = texture(tex, uv).rgb;
+  float k = 1.0;
+  if (f.x > 0.0) k *= smoothstep(0.0, f.x, css.y);
+  if (f.y > 0.0) k *= smoothstep(0.0, f.y, uPage.x - css.x);
+  if (f.z > 0.0) k *= smoothstep(0.0, f.z, uPage.y - css.y);
+  if (f.w > 0.0) k *= smoothstep(0.0, f.w, css.x);
+  return mix(BG, c, k);
+}
+vec3 over(vec3 c, sampler2D ov, vec2 px) {
+  vec2 uv = px / uRes;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return c;
+  vec4 o = texture(ov, uv);
+  return c * (1.0 - o.a) + o.rgb;
+}
+vec3 baseA(vec2 px) { return uTitleA == 1 ? BG + titleLight(px) : footage(uA, uCamA, px, uHasA, uFeatherA); }
+vec3 sideA(vec2 px) { return over(baseA(px), uOA, px); }
+vec3 sideB(vec2 px) { return over(footage(uB, uCamB, px, uHasB, uFeatherB), uOB, px); }
+/** Each side scaled about an origin by s (s > 1 magnifies). */
+vec3 sideAs(vec2 px, vec2 o, float s) { return sideA(o + (px - o) / s); }
+vec3 sideBs(vec2 px, vec2 o, float s) { return sideB(o + (px - o) / s); }
+
+/** iq's signed distance to an equilateral triangle (apex up in y-up space), half-side r. */
+float sdTri(vec2 p, float r) {
+  const float k = 1.7320508;
+  p.x = abs(p.x) - r;
+  p.y = p.y + r / k;
+  if (p.x + k * p.y > 0.0) p = vec2(p.x - k * p.y, -k * p.x - p.y) / 2.0;
+  p.x -= clamp(p.x, -2.0 * r, 0.0);
+  return -length(p) * sign(p.y);
+}
+/** The filleted prism (prismGeometry.ts: fillet = side × 0.008 / 0.57), in screen px (y down). */
+float sdPrism(vec2 px, vec2 o, float r) {
+  float fillet = 2.0 * r * 0.014;
+  vec2 p = px - o;
+  p.y = -p.y;
+  return sdTri(p, r - fillet * 1.7320508) - fillet;
+}
+/** A Gaussian band whose width grows with motion (px per exposure); its energy is conserved. */
+float mband(float x, float w, float motion) { float we = sqrt(w * w + 0.25 * motion * motion); return exp(-x * x / (we * we)) * (w / we); }
+
+void main() {
+  vec2 px = vec2(vUv.x, 1.0 - vUv.y) * uRes;
+  vec3 col;
+  if (uMode == 0) {
+    col = sideA(px);
+  } else if (uMode == 1) {
+    // §7.1 prism aperture iris. uP1 = (origin.x, origin.y, r, uP), uP2 = (rate, dimming, 0, 0)
+    vec2 o = uP1.xy; float r = uP1.z, up = uP1.w, rate = uP2.x, motion = uP2.y;
+    float d = sdPrism(px, o, r);
+    vec3 a = sideAs(px, o, 1.0 + 0.04 * up) * (1.0 - 0.35 * up);
+    vec3 b = sideBs(px, o, 1.06 - 0.06 * up);
+    // the edge is motion-blurred analytically over the distance it travels during the exposure
+    float aa = clamp(0.5 - d / max(1.0, motion), 0.0, 1.0);
+    col = mix(a, b, aa);
+    // the rim: a crisp 2 px studio-white highlight, and four Cauchy bands outside it, spread by the speed of the opening
+    float spread = (2.5 + 9.0 * rate) * uU;
+    col += INK * mband(d, 1.15 * uU, motion) * 1.1;
+    col += CRIMSON * mband(d - 1.0 * spread, 0.55 * spread, motion) * 0.55;
+    col += AMBER * mband(d - 2.0 * spread, 0.55 * spread, motion) * 0.5;
+    col += EMERALD * mband(d - 3.0 * spread, 0.55 * spread, motion) * 0.5;
+    col += CYAN * mband(d - 4.0 * spread, 0.55 * spread, motion) * 0.55;
+    col += INK * 0.10 * exp(-max(d, 0.0) / (28.0 * uU)) * step(0.0, d) * up;
+  } else if (uMode == 2) {
+    // §7.2 spectral beam sweep. uP1 = (n.x, n.y, front, halfExtent), uP2 = (rate, refraction px, 0, 0)
+    vec2 n = uP1.xy; float front = uP1.z, L = uP1.w, rate = uP2.x, motion = uP2.z;
+    float s = dot(px - uRes * 0.5, n) / L;      // -1 … 1 across the frame along n
+    float dist = (s - front) * L;               // px ahead (+) / behind (−) of the wavefront
+    // A refracts a little along the normal just ahead of the front; B is revealed behind it
+    float k = exp(-max(dist, 0.0) / (60.0 * uU));
+    vec3 a = sideA(px - n * uP2.y * k);
+    vec3 b = sideB(px);
+    col = mix(a, b, clamp(0.5 - dist / max(1.0, motion), 0.0, 1.0));
+    float w = (1.6 + 1.4 * rate) * uU;
+    // the white core, and the Cauchy-dispersed trail behind it (crimson nearest, cyan furthest), weighted to the accent
+    col += INK * mband(dist, w, motion) * 1.25;
+    col += mix(INK, uAccent, 0.6) * mband(dist, w * 7.0, motion) * 0.22;
+    float trail = (5.0 + 20.0 * rate) * uU;
+    col += CRIMSON * mband(dist + 1.0 * trail, trail * 0.55, motion) * 0.42;
+    col += AMBER * mband(dist + 2.0 * trail, trail * 0.55, motion) * 0.40;
+    col += EMERALD * mband(dist + 3.0 * trail, trail * 0.55, motion) * 0.42;
+    col += CYAN * mband(dist + 4.0 * trail, trail * 0.55, motion) * 0.46;
+    col += uAccent * mband(dist + 2.5 * trail, trail * 2.2, motion) * 0.10;
+  } else if (uMode == 3) {
+    // §7.3 chromatic channel split (tool.css [data-prism]:hover at frame scale). uP1 = (q, sepA px, sepB px, mix)
+    float q = uP1.x, sa = uP1.y, sb = uP1.z, m = uP1.w;
+    vec2 dirA = normalize(vec2(1.0, -0.22));
+    vec3 A3 = vec3(sideA(px + dirA * sa).r, sideA(px + dirA * sa * 0.18).g, sideA(px - dirA * sa).b);
+    // amber and crimson fringes, as the app's hover layers them (crimson furthest right)
+    vec3 aAmb = sideA(px + dirA * sa * 0.55);
+    vec3 aCri = sideA(px + dirA * sa * 1.4);
+    A3 += (AMBER * dot(aAmb, vec3(0.333)) * 0.12 + CRIMSON * dot(aCri, vec3(0.333)) * 0.08) * smoothstep(0.0, 6.0, sa);
+    vec3 B3 = vec3(sideB(px - dirA * sb).r, sideB(px - dirA * sb * 0.18).g, sideB(px + dirA * sb).b);
+    col = mix(A3, B3, m);
+  } else {
+    // §7.4 spectral gamut bar wipe. uP1 = (barY, pipX, rate, barH), the bar sweeps down; B above it
+    float by = uP1.x, pipX = uP1.y, rate = uP1.z, bh = uP1.w, motion = uP2.x;
+    float dy = px.y - by;
+    col = mix(sideA(px), sideB(px), clamp(0.5 - dy / max(1.0, motion), 0.0, 1.0));
+    float g = clamp(px.x / uRes.x, 0.0, 1.0);
+    vec3 grad = g < 0.35 ? mix(CYAN, EMERALD, g / 0.35) : g < 0.7 ? mix(EMERALD, AMBER, (g - 0.35) / 0.35) : mix(AMBER, CRIMSON, (g - 0.7) / 0.3);
+    float core = (1.0 - smoothstep(bh * 0.5 - 0.6, bh * 0.5 + 0.6 + 0.5 * motion, abs(dy))) * (bh / max(bh, 0.5 * motion + bh * 0.4));
+    col = mix(col, grad, clamp(core, 0.0, 1.0));
+    col += grad * mband(dy, bh * 3.5, motion) * 0.35;
+    col += grad * band(dy + 14.0 * uU * (0.5 + rate), 30.0 * uU) * 0.10;
+    // the white .gauge-pip (3 × 19 at the app's scale) riding the bar, with its status-coloured glow
+    vec2 pp = vec2(px.x - pipX, dy);
+    float pw = 3.0 * uU * 1.4, ph = 19.0 * uU * 1.4;
+    float pip = (1.0 - smoothstep(pw * 0.5 - 0.6, pw * 0.5 + 0.6, abs(pp.x))) * (1.0 - smoothstep(ph * 0.5 - 0.6, ph * 0.5 + 0.6, abs(pp.y)));
+    vec3 pipCol = pipX / uRes.x < 0.35 ? mix(CYAN, EMERALD, (pipX / uRes.x) / 0.35) : pipX / uRes.x < 0.7 ? mix(EMERALD, AMBER, (pipX / uRes.x - 0.35) / 0.35) : mix(AMBER, CRIMSON, (pipX / uRes.x - 0.7) / 0.3);
+    float halo = exp(-length(pp / vec2(14.0, 18.0) / uU));
+    col += pipCol * halo * 0.65 + pipCol * exp(-length(pp) / (34.0 * uU)) * 0.25;
+    col = mix(col, vec3(1.0), pip);
+  }
+  col = over(col, uTop, px);
+  outColor = vec4(col * uWeight, 1.0);
+}`;
+
+// bloom: bright pass → separable blur at half resolution → final (bloom × gain, gentle vignette, static dither)
+const BRIGHT_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 outColor;
+uniform sampler2D uSrc;
+void main() { vec3 c = texture(uSrc, vUv).rgb; float m = max(max(c.r, c.g), c.b); outColor = vec4(c * smoothstep(0.74, 1.0, m), 1.0); }`;
+const BLUR_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 outColor;
+uniform sampler2D uSrc; uniform vec2 uDir;
+void main() {
+  vec3 s = texture(uSrc, vUv).rgb * 0.227;
+  float w[5] = float[5](0.227, 0.195, 0.122, 0.054, 0.016);
+  for (int i = 1; i < 5; i++) { s += texture(uSrc, vUv + uDir * float(i)).rgb * w[i]; s += texture(uSrc, vUv - uDir * float(i)).rgb * w[i]; }
+  outColor = vec4(s, 1.0);
+}`;
+const FINAL_FRAG = `#version 300 es
+precision highp float;
+in vec2 vUv; out vec4 outColor;
+uniform sampler2D uAcc, uBloom; uniform float uBloomGain, uVignette; uniform vec2 uRes;
+const float BAYER[16] = float[16](0.0, 8.0, 2.0, 10.0, 12.0, 4.0, 14.0, 6.0, 3.0, 11.0, 1.0, 9.0, 15.0, 7.0, 13.0, 5.0);
+void main() {
+  vec3 c = texture(uAcc, vUv).rgb + texture(uBloom, vUv).rgb * uBloomGain;
+  vec2 q = (vUv - 0.5) * vec2(uRes.x / max(uRes.x, uRes.y), uRes.y / max(uRes.x, uRes.y)) * 2.0;
+  c *= 1.0 - uVignette * smoothstep(0.55, 1.35, length(q));
+  // a static 4×4 ordered dither of ±0.5/255: breaks 8-bit banding in the dark gradients, identical every frame
+  ivec2 ip = ivec2(gl_FragCoord.xy) & 3;
+  c += (BAYER[ip.y * 4 + ip.x] / 16.0 - 0.5) / 255.0;
+  outColor = vec4(c, 1.0);
+}`;
+
+function compile(src, type) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(frag) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(VERT, gl.VERTEX_SHADER));
+  gl.attachShader(p, compile(frag, gl.FRAGMENT_SHADER));
+  gl.bindAttribLocation(p, 0, "aPos");
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) {
+    const name = gl.getActiveUniform(p, i).name.replace(/\[0\]$/, "");
+    u[name] = gl.getUniformLocation(p, name);
+  }
+  return { p, u };
+}
+const progScene = program(SCENE_FRAG), progBright = program(BRIGHT_FRAG), progBlur = program(BLUR_FRAG), progFinal = program(FINAL_FRAG);
+const quad = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quad);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
+gl.enableVertexAttribArray(0);
+gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+
+function texture({ mip = false } = {}) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+function target(w, h) {
+  const tex = texture();
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fb, w, h };
+}
+const acc = target(W, H), half1 = target(W / 2, H / 2), half2 = target(W / 2, H / 2);
+const shotTex = [texture({ mip: true }), texture({ mip: true })];
+const ovTex = [texture(), texture(), texture()];
+function upload(tex, source, mip) {
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, !mip);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+  if (mip) gl.generateMipmap(gl.TEXTURE_2D);
+}
+function bindTex(unit, tex) {
+  gl.activeTexture(gl.TEXTURE0 + unit);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+}
+function draw(prog, fb, w, h) {
+  gl.useProgram(prog.p);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.viewport(0, 0, w, h);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+// ───────────────────────────── frame assembly ─────────────────────────────
+/** What is on screen at reel time T: one segment, or two with a transition between them. */
+function sceneAt(Tn) {
+  let current = "TITLE";
+  for (const c of CUTS) {
+    if (Tn < c.at) break;
+    if (Tn < c.at + c.dur) return { a: c.a, b: c.b, cut: c, u: (Tn - c.at) / c.dur };
+    current = c.b;
+  }
+  return { a: current, b: null, cut: null, u: 0 };
+}
+
+const bitmapCache = new Map();
+async function loadBitmap(seg, Tn) {
+  const s = SEGMENTS[seg];
+  if (!s || !s.shot) return null;
+  const i = shotIndex(seg, Tn);
+  const key = `${s.shot}/${i}`;
+  if (bitmapCache.has(key)) return bitmapCache.get(key);
+  const res = await fetch(`out/shots/${ASPECT}/${s.shot}/${String(i).padStart(5, "0")}.jpg`);
+  if (!res.ok) throw new Error(`missing frame ${ASPECT}/${key}`);
+  const bmp = await createImageBitmap(await res.blob(), { colorSpaceConversion: "none", premultiplyAlpha: "none" });
+  bitmapCache.set(key, bmp);
+  if (bitmapCache.size > 12) {
+    const [old] = bitmapCache.keys();
+    bitmapCache.get(old).close();
+    bitmapCache.delete(old);
+  }
+  return bmp;
+}
+
+/** The exposure the analytic edge blur assumes: a 240° shutter. */
+const EXPOSURE = (2 / 3) / FPS;
+/**
+ * The transition's shader parameters at time T, evaluated once per output frame: its moving edges
+ * (the iris rim, the beam front, the gamut bar) are motion-blurred analytically over the distance
+ * they travel in one exposure, so a fast edge never prints as a stack of sharp copies.
+ */
+function transition(scene, T) {
+  const tr = transitionAt(scene, T);
+  if (!tr.mode) return tr;
+  const h = 0.5 / SUB_FPS;
+  const a = transitionAt(scene, T - h), b = transitionAt(scene, T + h);
+  if (tr.mode === 1) tr.p2[1] = (Math.abs(b.p1[2] - a.p1[2]) / (2 * h)) * EXPOSURE;
+  if (tr.mode === 2) tr.p2[2] = (Math.abs(b.p1[2] - a.p1[2]) * tr.p1[3] / (2 * h)) * EXPOSURE;
+  if (tr.mode === 4) tr.p2[0] = (Math.abs(b.p1[0] - a.p1[0]) / (2 * h)) * EXPOSURE;
+  return tr;
+}
+function transitionAt(scene, Tc) {
+  const c = scene.cut;
+  const none = { mode: 0, p1: [0, 0, 0, 0], p2: [0, 0, 0, 0], p3: [0, 0, 0, 0], accent: [1, 1, 1] };
+  if (!c) return none;
+  const u = clamp((Tc - c.at) / c.dur);
+  const e = EASE_STANDARD(u);
+  const peak = easeRate(EASE_STANDARD, RUSH_STANDARD);
+  const rate = easeRate(EASE_STANDARD, u) / peak; // 0–1, 1 on the rush
+  const cRush = EASE_STANDARD(RUSH_STANDARD);
+  const accent = hexRgb(ACCENT[c.accent ?? SEG_ACCENT[c.b]] ?? C.ink);
+  if (c.kind === "prism") {
+    const reach = Math.hypot(W, H) * 0.5 * Math.sqrt(3) * 1.08 + 40 * U;
+    let o, r0;
+    if (c.origin === "title") { const t = titleOrigin(c.at); o = [t[0], t[1]]; r0 = t[2]; }
+    else { o = [W / 2, H / 2]; r0 = 0; }
+    // the iris must cover the frame corners from wherever it opens
+    const far = Math.max(Math.hypot(o[0], o[1]), Math.hypot(W - o[0], o[1]), Math.hypot(o[0], H - o[1]), Math.hypot(W - o[0], H - o[1]));
+    const R = Math.max(reach, far * Math.sqrt(3) * 1.06 + 40 * U);
+    return { ...none, mode: 1, p1: [o[0], o[1], Math.max(0.5, r0 + (R - r0) * e), e], p2: [rate, 0, 0, 0], accent };
+  }
+  if (c.kind === "beam") {
+    const d = c.dir ?? [1, -0.36];
+    const len = Math.hypot(d[0], d[1]);
+    const n = [d[0] / len, d[1] / len];
+    const half = Math.abs(n[0]) * W / 2 + Math.abs(n[1]) * H / 2;
+    const margin = 0.14;
+    const k = (1 + margin) / cRush;
+    const front = k * (e - cRush);
+    return { ...none, mode: 2, p1: [n[0], n[1], front, half], p2: [rate, 7 * U * rate, 0, 0], accent };
+  }
+  if (c.kind === "split") {
+    // q is 0.5 exactly on the rush: the channels split widest and the scenes swap there
+    const q = e < cRush ? 0.5 * (e / cRush) : 0.5 + 0.5 * (e - cRush) / (1 - cRush);
+    const sepA = 18 * U * Math.sin(Math.PI * q);
+    // B's channels converge from ∓14 px into razor focus; the swap itself is short (no muddy double exposure)
+    const sepB = 14 * U * (1 - q) * smooth(prog(q, 0.4, 0.56));
+    const m = smooth(prog(q, 0.45, 0.55));
+    return { ...none, mode: 3, p1: [q, sepA, sepB, m], accent };
+  }
+  // spectrum: the bar crosses the frame centre on the rush
+  const margin = 0.06;
+  const k = (0.5 + margin) / cRush;
+  const pos = 0.5 + k * (e - cRush); // 0 = top … 1 = bottom of the frame
+  return { ...none, mode: 4, p1: [pos * H, clamp(0.06 + 0.88 * smooth(prog(u, 0.0, 0.62))) * W, rate, 4 * U], accent };
+}
+
+async function renderSubframe(Tn, weight, scene, tr) {
+  const [ba, bb] = await Promise.all([loadBitmap(scene.a, Tn), scene.b ? loadBitmap(scene.b, Tn) : null]);
+  if (ba) upload(shotTex[0], ba, true);
+  if (bb) upload(shotTex[1], bb, true);
+  const camA = CAM[scene.a](Tn), camB = scene.b ? CAM[scene.b](Tn) : [PAGE.w / 2, PAGE.h / 2, 1];
+  drawSide(0, scene.a, Tn, camA);
+  drawSide(1, scene.b, Tn, camB);
+  drawTop(Tn);
+  for (let k = 0; k < 3; k++) upload(ovTex[k], overlay[k], false);
+
+  const u = progScene.u;
+  gl.useProgram(progScene.p);
+  [shotTex[0], shotTex[1], ovTex[0], ovTex[1], ovTex[2]].forEach((t, i) => bindTex(i, t));
+  gl.uniform1i(u.uA, 0);
+  gl.uniform1i(u.uB, 1);
+  gl.uniform1i(u.uOA, 2);
+  gl.uniform1i(u.uOB, 3);
+  gl.uniform1i(u.uTop, 4);
+  gl.uniform2f(u.uRes, W, H);
+  gl.uniform2f(u.uPage, PAGE.w, PAGE.h);
+  gl.uniform1f(u.uS0, S0);
+  gl.uniform1f(u.uU, U);
+  gl.uniform1i(u.uHasA, ba ? 1 : 0);
+  gl.uniform1i(u.uHasB, bb ? 1 : 0);
+  gl.uniform1f(u.uWeight, weight / CAM_SAMPLES);
+  gl.uniform1i(u.uMode, tr.mode);
+  gl.uniform4f(u.uP1, ...tr.p1);
+  gl.uniform4f(u.uP2, ...tr.p2);
+  gl.uniform4f(u.uP3, ...tr.p3);
+  gl.uniform3f(u.uAccent, ...tr.accent);
+  // the drawn title's light (side A only), at this subframe's time
+  const title = scene.a === "TITLE";
+  gl.uniform1i(u.uTitleA, title ? 1 : 0);
+  if (title) {
+    const L = titleLight(Tn);
+    gl.uniform4f(u.uTl0, L.entry[0], L.entry[1], L.dirIn[0], L.dirIn[1]);
+    gl.uniform4f(u.uTl1, L.exit[0], L.exit[1], L.reach, L.fan);
+    gl.uniform4f(u.uTl2, L.tri[0], L.tri[1], L.tri[2], L.zoom);
+    gl.uniform2fv(u.uTlBand, new Float32Array(L.dirs.flat()));
+    gl.uniform1f(u.uTlGlint, L.glint);
+  }
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  // page px of each edge exposed inside the frame (top, right, bottom, left), capped at the feather width
+  const exposed = (cam) => {
+    const hw = PAGE.w / 2 / cam[2], hh = PAGE.h / 2 / cam[2];
+    return [hh - cam[1], cam[0] + hw - PAGE.w, cam[1] + hh - PAGE.h, hw - cam[0]].map((e) => clamp(e, 0, 18));
+  };
+  for (let k = 0; k < CAM_SAMPLES; k++) {
+    const Tc = Tn + ((k + 0.5) / CAM_SAMPLES - 0.5) / SUB_FPS;
+    const ca = CAM[scene.a](Tc), cb = scene.b ? CAM[scene.b](Tc) : [PAGE.w / 2, PAGE.h / 2, 1];
+    gl.uniform3f(u.uCamA, ...ca);
+    gl.uniform3f(u.uCamB, ...cb);
+    gl.uniform4f(u.uFeatherA, ...(scene.a === "TITLE" ? [0, 0, 0, 0] : exposed(ca)));
+    gl.uniform4f(u.uFeatherB, ...(scene.b ? exposed(cb) : [0, 0, 0, 0]));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, acc.fb);
+    gl.viewport(0, 0, W, H);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  gl.disable(gl.BLEND);
+  return scene;
+}
+
+const BLOOM = { gain: 0.16, vignette: 0.1 };
+/** Draws output frame k: three subframes (weights ¼ ½ ¼), four camera samples each, then bloom and vignette. */
+async function renderFrame(k, opts) {
+  PLAY = !!opts?.play;
+  const t = k / FPS;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, acc.fb);
+  gl.viewport(0, 0, W, H);
+  gl.clearColor(0, 0, 0, 1);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  // one scene and one transition per output frame; each subframe brings its own footage, overlays and cameras
+  const scene = sceneAt(t);
+  const tr = transition(scene, t);
+  for (let s = 0; s < SUB; s++) await renderSubframe(Math.max(0, Math.min(DURATION - 1e-6, t + (s - (SUB - 1) / 2) / SUB_FPS)), SUB_W[s], scene, tr);
+  // bloom
+  bindTex(0, acc.tex);
+  gl.useProgram(progBright.p);
+  gl.uniform1i(progBright.u.uSrc, 0);
+  draw(progBright, half1.fb, half1.w, half1.h);
+  for (let pass = 0; pass < 2; pass++) {
+    bindTex(0, half1.tex);
+    gl.useProgram(progBlur.p);
+    gl.uniform1i(progBlur.u.uSrc, 0);
+    gl.uniform2f(progBlur.u.uDir, (1.6 + pass) / half1.w, 0);
+    draw(progBlur, half2.fb, half2.w, half2.h);
+    bindTex(0, half2.tex);
+    gl.uniform2f(progBlur.u.uDir, 0, (1.6 + pass) / half1.h);
+    draw(progBlur, half1.fb, half1.w, half1.h);
+  }
+  gl.useProgram(progFinal.p);
+  bindTex(0, acc.tex);
+  bindTex(1, half1.tex);
+  gl.uniform1i(progFinal.u.uAcc, 0);
+  gl.uniform1i(progFinal.u.uBloom, 1);
+  gl.uniform1f(progFinal.u.uBloomGain, BLOOM.gain);
+  gl.uniform1f(progFinal.u.uVignette, BLOOM.vignette);
+  gl.uniform2f(progFinal.u.uRes, W, H);
+  draw(progFinal, null, W, H);
+  gl.finish();
+  return k;
+}
+
+/** 9:16 safe zone (brief §6.3): drawn pixels (title, captions, end card, touch disc) outside x 64–1016, y 220–1540. */
+function safeAudit(Tn) {
+  const scene = sceneAt(Tn);
+  drawSide(0, scene.a, Tn, CAM[scene.a](Tn));
+  drawSide(1, scene.b, Tn, scene.b ? CAM[scene.b](Tn) : [PAGE.w / 2, PAGE.h / 2, 1]);
+  drawTop(Tn);
+  let inside = 0, outside = 0;
+  const where = [];
+  for (const [k, cv] of overlay.entries()) {
+    const d = cv.getContext("2d", { willReadFrequently: true }).getImageData(0, 0, W, H).data;
+    for (let i = 3; i < d.length; i += 4) {
+      if (d[i] < 40) continue;
+      const x = ((i - 3) / 4) % W, y = Math.floor((i - 3) / 4 / W);
+      if (x >= 64 && x <= 1016 && y >= 220 && y <= 1540) inside++;
+      else {
+        outside++;
+        if (where.length < 3) where.push([k, x, y]);
+      }
+    }
+  }
+  return { T: Tn, inside, outside, where };
+}
+
+/** Caption check (9:16): which recorded UI rects (inputs, results, figures) a caption would cover. */
+function captionCheck() {
+  const g = overlay[2].getContext("2d");
+  const out = [];
+  const essential = ["toolTitle", "result", "figure", "budgetFigure", "calcDisplay", "gauge", "ratioBar", "palettePaper", "weight", "height", "income", "other", "amount", "rate", "tenure", "name", "dob", "budgetName", "calculateBtn", "wordmark", "showcaseHeading", "sheet"];
+  for (const cap of CAPTIONS_V) {
+    const r = captionRect(g, cap);
+    let worst = null;
+    for (let Tn = cap.from + TL.CAPTION_MS; Tn <= cap.to; Tn += 0.1) {
+      const sc = sceneAt(Tn);
+      if (sc.b) continue;
+      const seg = sc.a;
+      if (!SEGMENTS[seg]?.shot) continue;
+      const cam = CAM[seg](Tn);
+      for (const name of essential) {
+        const a = anchorAt(seg, name, Tn);
+        if (!a || a[2] < 1) continue;
+        const [x0, y0] = toScreen(cam, a[0], a[1]);
+        const [x1, y1] = toScreen(cam, a[0] + a[2], a[1] + a[3]);
+        if (x1 > r.x && x0 < r.x + r.w && y1 > r.y && y0 < r.y + r.h) { worst = { T: Math.round(Tn * 100) / 100, name, rect: [x0, y0, x1, y1].map(Math.round) }; break; }
+      }
+      if (worst) break;
+    }
+    out.push({ cue: cap.text, y: r.y, h: Math.round(r.h), covers: worst });
+  }
+  return out;
+}
+
+/** The cue sheet the score plays: measured presses, keys and app events, in reel seconds (brief §9). */
+function cueSheet() {
+  // the window in which each segment is the one heard: from the rush that brings it in to the rush that takes it out
+  const win = {};
+  const order = ["TITLE", "H", "B", "C", "A", "BU", "EM", "E"];
+  order.forEach((seg, i) => {
+    const cin = CUTS.find((c) => c.b === seg), cout = CUTS.find((c) => c.a === seg);
+    win[seg] = [cin ? TL.rushOf(cin) : 0, cout ? TL.rushOf(cout) : DURATION];
+  });
+  const cues = { presses: [], keys: [], results: [], palette: [], scrolls: [], reveals: [], hovers: [], pips: [], swaps: [], copies: [], flips: [] };
+  for (const seg of SHOT_SEGS) {
+    const m = META[SEGMENTS[seg].shot];
+    if (!m) continue;
+    const [w0, w1] = win[seg];
+    const r = (t) => reelOf(seg, t);
+    const inWin = (t) => t >= w0 - 1e-6 && t < w1;
+    for (const p of m.presses) if (inWin(r(p.down))) cues.presses.push({ t: r(p.down), up: r(p.up), seg, kind: p.kind });
+    for (const k of m.keys) if (inWin(r(k.at))) cues.keys.push({ t: r(k.at), key: k.key, seg });
+    for (const s of m.scrolls ?? []) if (inWin(r(s.at))) cues.scrolls.push({ t: r(s.at), dur: s.dur, seg });
+    for (const e of m.events) {
+      const t = r(e.t);
+      if (!inWin(t)) continue;
+      if (e.k === "bmi" && e.v) cues.results.push({ t, seg, what: "bmi", v: e.v });
+      if (e.k === "calc" && e.v === "72") cues.results.push({ t, seg, what: "calc", v: e.v });
+      if (e.k === "age" && e.v) cues.results.push({ t, seg, what: "age", v: e.v });
+      if (e.k === "figure" && seg === "EM" && e.v) cues.results.push({ t, seg, what: "emi", v: e.v });
+      if (e.k === "figure" && seg === "BU" && e.v === "−₹3,000") cues.flips.push({ t, seg, to: "over", v: e.v });
+      if (e.k === "figure" && seg === "BU" && e.was === "−₹3,000") cues.flips.push({ t, seg, to: "saving", v: e.v });
+      if (e.k === "palette" && e.v === true) cues.palette.push({ t, seg, open: true });
+      if (e.k === "cards" && e.v > (e.was ?? 0)) cues.reveals.push({ t, seg, n: e.v });
+      if (e.k === "swap" && e.v === true) cues.swaps.push({ t, seg });
+      if (e.k === "copied" && e.v === true) cues.copies.push({ t, seg });
+    }
+    for (const s of m.starts) {
+      const t = r(s.t);
+      if (!inWin(t)) continue;
+      if (s.kind === "transition" && s.name === "text-shadow" && /tool-title/.test(s.cls)) {
+        // an entry (the pointer is over the title), not the leave that transitions it back
+        const f = m.frames[clamp(Math.round(s.t * m.fps), 0, m.frames.length - 1)];
+        const a = anchorAt(seg, "toolTitle", t);
+        if (f?.m && a && f.m[0] >= a[0] && f.m[0] <= a[0] + a[2] && f.m[1] >= a[1] && f.m[1] <= a[1] + a[3]) cues.hovers.push({ t, seg, what: "title" });
+      }
+      if (s.kind === "transition" && s.name === "transform" && /sc-card/.test(s.cls) && /visible/.test(s.cls) && false) cues.hovers.push({ t, seg, what: "card" });
+      if (s.name === "pip-in") cues.pips.push({ t: t + s.delay / 1000, dur: s.dur / 1000, seg });
+    }
+  }
+  // the Biometrics card hover: the pointer entering its rect (measured from the H pointer path and anchors)
+  const mh = META.H;
+  if (mh) {
+    let was = false;
+    for (let i = 0; i < mh.frames.length; i += 3) {
+      const f = mh.frames[i], a = f.a?.cardBmi;
+      const inside = !!(f.m && a && f.m[0] >= a[0] && f.m[0] <= a[0] + a[2] && f.m[1] >= a[1] && f.m[1] <= a[1] + a[3]);
+      if (inside && !was) { const t = reelOf("H", i / mh.fps); if (t < win.H[1]) cues.hovers.push({ t, seg: "H", what: "card" }); }
+      was = inside;
+    }
+  }
+  for (const list of Object.values(cues)) list.sort((a, b) => a.t - b.t);
+  cues.windows = win;
+  cues.cuts = CUTS.map((c) => ({ id: c.id, kind: c.kind, at: c.at, dur: c.dur, rush: TL.rushOf(c) }));
+  return cues;
+}
+
+// ───────────────────────────── boot ─────────────────────────────
+async function boot() {
+  const problems = TL.validateTimeline();
+  if (problems.length) throw new Error(problems.join("; "));
+  for (const seg of SHOT_SEGS) {
+    const id = SEGMENTS[seg].shot;
+    const res = await fetch(`out/shots/${ASPECT}/${id}/meta.json`);
+    if (!res.ok) throw new Error(`no footage for shot ${id} (${ASPECT}): run capture.mjs`);
+    META[id] = await res.json();
+  }
+  buildCameras();
+  const faces = [`400 160px ${SERIF}`, `600 20px ${SANS}`, `500 20px ${SANS}`, `400 20px ${MONO}`];
+  await Promise.all(faces.map((f) => document.fonts.load(f, "calc FIVE CALCULATORS · ONE PRISM prism-calculators.netlify.app ₹ ⌘K")));
+  const fonts = {
+    Newsreader: document.fonts.check(`400 160px "Newsreader"`, "calc"),
+    Geist: document.fonts.check(`600 20px "Geist"`, "FIVE CALCULATORS · ONE PRISM ₹"),
+    "Geist Mono": document.fonts.check(`400 20px "Geist Mono"`, "(12.5+7)"),
+  };
+  if (Object.values(fonts).some((ok) => !ok)) throw new Error(`the app's fonts did not load: refusing to render with a fallback face ${JSON.stringify(fonts)}`);
+  window.renderFrame = renderFrame;
+  window.renderAudio = () => import("./lib/score.js").then((m) => m.renderScore(cueSheet()));
+  window.cueSheet = cueSheet;
+  window.safeAudit = safeAudit;
+  window.captionCheck = captionCheck;
+  window.setNoCaptions = (v) => (NO_CAPTIONS = !!v);
+  window.FRAMES = Math.round(DURATION * FPS);
+  window.REEL = { W, H, FPS, ASPECT, fonts, bloom: BLOOM, rush: RUSH_STANDARD, cuts: CUTS.map((c) => ({ id: c.id, at: c.at, rush: TL.rushOf(c) })), titleOptics: TITLE_OPTICS.bands.map((b) => ({ band: b.name, nm: b.nm, ior: Math.round(b.ior * 1e4) / 1e4, deviation: Math.round(b.dev * 100) / 100 })) };
+  window.__ready = true;
+}
+boot().catch((e) => {
+  window.__error = String(e.stack || e);
+  console.error(e);
+});
+</script>
+</body>
+</html>

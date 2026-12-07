@@ -25,6 +25,12 @@
 </p>
 
 <p align="center">
+  <a href="docs/reel/calc-reel-web.mp4"><img src="docs/reel/calc-reel-thumb.jpg" width="640" alt="The reel's end card: the serif wordmark calc and the two addresses beside the glass prism, which splits a white beam into a spectrum, with a play button on the glass"></a>
+  <br>
+  <a href="docs/reel/calc-reel-web.mp4"><b>▶ Watch the 48-second reel</b></a>
+</p>
+
+<p align="center">
   <b><a href="#the-prism">The prism</a></b>
   &nbsp;·&nbsp; <a href="#scroll-down">Scroll down</a>
   &nbsp;·&nbsp; <a href="#the-five-tools">The five tools</a>
@@ -240,6 +246,28 @@ calculators/
 - **Accessible by default.** Results sit in live regions, the gauge and ratio bars have text equivalents, every control is reachable by keyboard, and focus is always visible.
 
 </details>
+
+## Reel
+
+A 48-second walkthrough of every route: the prism hero and the showcase, all five calculators and the <kbd>⌘ K</kbd> palette (the phone's menu sheet in the vertical cut), in three cuts.
+
+| File | Cut |
+| :--- | :--- |
+| [`calc-reel.mp4`](docs/reel/calc-reel.mp4) | Master · 16:9 · 1920 × 1080 · 60 fps |
+| [`calc-reel-web.mp4`](docs/reel/calc-reel-web.mp4) | README cut · 16:9 · 1280 × 720 · 30 fps |
+| [`calc-reel-vertical.mp4`](docs/reel/calc-reel-vertical.mp4) | Social cut · 9:16 · 1080 × 1920 · 30 fps, captioned |
+
+Filmed directly from the running production build under deterministic virtual time. Google Fonts (`Geist`, `Geist Mono`, `Newsreader`) are cached locally before capture; all WebGL2 prism refraction, pointer caustics and calculator outputs are real.
+
+The pipeline lives in [`tools/showreel/`](tools/showreel): `timeline.mjs` is the edit (every beat, cut, input and caption); `capture.mjs` films the shots listed in `shots.mjs` and `shots-vertical.mjs` frame by frame under a virtual clock (`lib/vclock.js`); `reel.html` composes them in WebGL2 with the optical transitions; `lib/score.js` synthesises the score; `render.mjs` encodes; `smoke.mjs` and `verify.mjs` check the result. It builds the app into its own `out/` folder and serves it on port 5180.
+
+```bash
+cd tools/showreel && npm install
+npm run fixtures      # once: cache the Google Fonts the app imports
+npm run capture       # film the 16:9 shots; add -- --aspect 9x16 for the vertical cut
+npm run render        # compose, score and encode into docs/reel/ (same --aspect flag)
+npm run verify        # the acceptance checks
+```
 
 ## Credits
 
